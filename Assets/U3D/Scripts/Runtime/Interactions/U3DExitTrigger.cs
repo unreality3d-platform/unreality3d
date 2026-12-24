@@ -63,13 +63,19 @@ namespace U3D
         {
             if (requireTag && !other.CompareTag(requiredTag)) return;
 
+            // Every machine has its own copy of a networked object. An object a player owns
+            // is announced by that player alone. Anything unowned is handled by each machine.
+            NetEntity otherEntity = other.GetComponentInParent<NetEntity>();
+            bool isOwned = otherEntity != null && otherEntity.IsLive && otherEntity.IsOwned;
+            if (isOwned && !otherEntity.HasAuthority) return;
+
             if (IsOnCooldown) return;
             if (triggerOnce && hasTriggered) return;
 
             if (triggerOnce) hasTriggered = true;
             lastTriggerTime = Time.time;
 
-            if (IsLive && _message != null)
+            if (isOwned && IsLive && _message != null)
             {
                 _message.SendToAll((ushort)_instanceIndex);
             }
