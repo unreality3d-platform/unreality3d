@@ -121,7 +121,17 @@ namespace U3D.Net
             _isLive = true;
 
             for (int i = 0; i < _components.Count; i++)
-                _components[i].InvokeNetSpawn();
+            {
+                try
+                {
+                    _components[i].InvokeNetSpawn();
+                }
+                catch (Exception e)
+                {
+                    Debug.LogError($"'{_components[i].name}' could not start its {_components[i].GetType().Name}. If this happened while the scene was starting, the network session has stopped and no player will spawn. Cause: {e.Message}", _components[i]);
+                    throw;
+                }
+            }
 
 #if UNITY_EDITOR
             ValidateMessageKeys();

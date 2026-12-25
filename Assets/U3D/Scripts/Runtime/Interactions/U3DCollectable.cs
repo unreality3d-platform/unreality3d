@@ -135,14 +135,21 @@ namespace U3D
             OnCollectFailed?.Invoke();
         }
 
+        /// <summary>
+        /// The cooldown ends here rather than in Update, because On Collected usually
+        /// hides this object and Update does not run on a hidden object. The session calls
+        /// this every frame either way.
+        /// </summary>
+        protected override void OnNetRender()
+        {
+            if (_cooldownUntil <= 0f || Time.time < _cooldownUntil) return;
+
+            _cooldownUntil = 0f;
+            if (!_exhausted) OnAvailableAgain?.Invoke();
+        }
+
         private void Update()
         {
-            if (_cooldownUntil > 0f && Time.time >= _cooldownUntil)
-            {
-                _cooldownUntil = 0f;
-                if (!_exhausted) OnAvailableAgain?.Invoke();
-            }
-
             // Range tracking only matters for OnInteract mode.
             if (collectionMethod == CollectionMethod.OnInteract)
                 UpdatePlayerProximity();

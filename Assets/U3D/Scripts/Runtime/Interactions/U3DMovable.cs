@@ -149,6 +149,19 @@ namespace U3D
             _grabbable = GetComponent<U3DGrabbable>();
         }
 
+        /// <summary>
+        /// Update does not run while this object is hidden, so a move that started and
+        /// ended in that time was never seen by TrackMotionState. A reveal during a move
+        /// leaves the label to TrackMotionState, starting from the state the object is in.
+        /// </summary>
+        private void OnEnable()
+        {
+            if (!_labelHidden) return;
+
+            if (_motion.State == NetRigidbody.MotionState.Resting) ShowLabel();
+            else _lastMotionState = _motion.State;
+        }
+
         private void Start()
         {
             FindPlayerComponents();

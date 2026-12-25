@@ -60,6 +60,7 @@ namespace U3D.Networking
             catch (Exception e)
             {
                 Debug.LogError($"The network session failed to start: {e.Message}", this);
+                Debug.LogException(e, this);
                 return;
             }
 
