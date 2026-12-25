@@ -140,6 +140,7 @@ namespace U3D
         private Rigidbody _rb;
         private Transform _originalParent;
         private U3DGrabPoint _grabPoint;
+        private bool _referencesCached;
 
         private NetMessage _hold;
         private NetMessage _thrown;
@@ -186,6 +187,20 @@ namespace U3D
 
         private void Awake()
         {
+            CacheReferences();
+        }
+
+        /// <summary>
+        /// Called from Awake and again from OnNetSpawn, because Unity delays Awake on an
+        /// object that is inactive when the scene starts and the session spawns it anyway.
+        /// Only the first call does anything: another player can be holding the object by
+        /// the time Awake runs, and its parent is then their hand.
+        /// </summary>
+        private void CacheReferences()
+        {
+            if (_referencesCached) return;
+            _referencesCached = true;
+
             _motion = GetComponent<NetRigidbody>();
             _rb = GetComponent<Rigidbody>();
             _rb.useGravity = FallsWhenReleased;
@@ -202,6 +217,8 @@ namespace U3D
 
         protected override void OnNetSpawn()
         {
+            CacheReferences();
+
             _hold = RegisterMessage(NetKeys.GrabbableHold, HandleHold);
 
             if (throwable)

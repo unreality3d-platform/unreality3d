@@ -83,6 +83,7 @@ namespace U3D
         private NetRigidbody _motion;
         private Rigidbody _rb;
         private U3DGrabbable _grabbable;
+        private bool _referencesCached;
 
         private NetMessage _kicked;
 
@@ -97,6 +98,19 @@ namespace U3D
 
         private void Awake()
         {
+            CacheReferences();
+        }
+
+        /// <summary>
+        /// Called from Awake and again from OnNetSpawn, because Unity delays Awake on an
+        /// object that is inactive when the scene starts and the session spawns it anyway.
+        /// Only the first call does anything.
+        /// </summary>
+        private void CacheReferences()
+        {
+            if (_referencesCached) return;
+            _referencesCached = true;
+
             _motion = GetComponent<NetRigidbody>();
             _rb = GetComponent<Rigidbody>();
             _grabbable = GetComponent<U3DGrabbable>();
@@ -111,6 +125,8 @@ namespace U3D
 
         protected override void OnNetSpawn()
         {
+            CacheReferences();
+
             _kicked = RegisterMessage(NetKeys.KickableKicked, HandleKicked);
 
             _lastMotionState = _motion.State;

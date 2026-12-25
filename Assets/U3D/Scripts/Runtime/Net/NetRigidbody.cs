@@ -52,6 +52,7 @@ namespace U3D.Net
 
         private Rigidbody _rb;
         private bool _hasRigidbody;
+        private bool _referencesCached;
         private MotionState _state = MotionState.Resting;
 
         private float _restTimer;
@@ -154,6 +155,19 @@ namespace U3D.Net
 
         private void Awake()
         {
+            CacheReferences();
+        }
+
+        /// <summary>
+        /// Called from Awake and again from OnNetSpawn, because Unity delays Awake on an
+        /// object that is inactive when the scene starts and the session spawns it anyway.
+        /// Only the first call does anything.
+        /// </summary>
+        private void CacheReferences()
+        {
+            if (_referencesCached) return;
+            _referencesCached = true;
+
             _rb = GetComponent<Rigidbody>();
             _hasRigidbody = _rb != null;
             _bodyColliders = GetComponentsInChildren<Collider>(true);
@@ -161,6 +175,8 @@ namespace U3D.Net
 
         protected override void OnNetSpawn()
         {
+            CacheReferences();
+
             _releaseMessage = RegisterMessage(NetKeys.MotionRelease, HandleRelease);
             _settleMessage = RegisterMessage(NetKeys.MotionSettle, HandleSettle);
             _drivenMessage = RegisterMessage(NetKeys.MotionDriven, HandleDriven);
@@ -349,6 +365,7 @@ namespace U3D.Net
 
         public void Release(Vector3 position, Quaternion rotation, Vector3 linearVelocity, Vector3 angularVelocity)
         {
+            _startActiveHandled = true;
             _releaseAfterDeparture = false;
 
             transform.SetPositionAndRotation(position, rotation);
@@ -814,7 +831,8 @@ namespace U3D.Net
         /// This runs on a tick rather than at spawn because a carrier component subscribes
         /// to Releasing in its own spawn, and which component spawns first is decided by
         /// creator-editable component order. It waits for Resting so a drop cannot be
-        /// published from a pose that is still easing.
+        /// published from a pose that is still easing, and for the object to be active,
+        /// because an inactive body cannot fall and would settle where it started.
         /// </summary>
         private void TryStartActiveDrop()
         {
@@ -871,7 +889,8 @@ namespace U3D.Net
                 return;
             }
 
-            if (!_startActiveHandled && _state == MotionState.Resting) TryStartActiveDrop();
+            if (!_startActiveHandled && _state == MotionState.Resting && gameObject.activeInHierarchy)
+                TryStartActiveDrop();
 
             if (_state == MotionState.Driven)
             {
