@@ -312,7 +312,7 @@ namespace U3D.Editor
         {
             EditorGUILayout.Space(10);
             EditorGUILayout.LabelField("Publish Your Content", EditorStyles.boldLabel);
-            EditorGUILayout.HelpBox("Share your creation with the world! This will make your content live on the internet.", MessageType.Info);
+            EditorGUILayout.HelpBox("Publishing puts your content live at its own URL that you can share. Listing it on Unreality3D is a separate choice you make afterward.", MessageType.Info);
             EditorGUILayout.Space(15);
 
             scrollPosition = EditorGUILayout.BeginScrollView(scrollPosition);
@@ -1577,6 +1577,7 @@ namespace U3D.Editor
             summaryMessage += "• Your content is live and accessible\n";
             summaryMessage += "• Push changes to trigger new deployments\n";
             summaryMessage += "• Share your professional URL with anyone\n";
+            summaryMessage += "• To list it on Unreality3D, use your online dashboard\n";
 
             EditorUtility.DisplayDialog("Publishing Success", summaryMessage, "Great!");
         }
@@ -1611,6 +1612,18 @@ namespace U3D.Editor
                 EditorGUIUtility.systemCopyBuffer = publishUrl;
             }
             EditorGUILayout.EndHorizontal();
+
+            EditorGUILayout.Space(10);
+
+            EditorGUILayout.HelpBox(
+                "Live doesn't mean listed. Anyone with your URL can visit, but a new experience isn't listed on Unreality3D until you choose to list it.\n\n" +
+                "To show it on the Explore page and your creator profile, open your online dashboard, tick \"Show in public discovery\", and press Save Changes. Listed experiences can also be picked for Featured.",
+                MessageType.Info);
+
+            if (GUILayout.Button("Open Online Dashboard", GUILayout.Height(35)))
+            {
+                Application.OpenURL("https://app.unreality3d.com/creator-dashboard.html");
+            }
 
             EditorGUILayout.Space(10);
 
