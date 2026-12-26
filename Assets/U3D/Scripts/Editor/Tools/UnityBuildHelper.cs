@@ -135,6 +135,8 @@ namespace U3D.Editor
                 {
                     onProgress?.Invoke("✅ Build completed successfully!");
 
+                    U3DControlsFile.Write(outputPath, scenes);
+
                     var validationMessage = await ValidateGitHubPagesCompatibility(outputPath);
                     if (!string.IsNullOrEmpty(validationMessage))
                     {
