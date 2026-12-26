@@ -83,7 +83,7 @@ namespace U3D
             }
             else
             {
-                OnEnterTrigger?.Invoke();
+                SharedEvent.Invoke(OnEnterTrigger);
             }
         }
 
@@ -96,7 +96,7 @@ namespace U3D
         private void OnEnterReceived(PeerId sender, object[] args)
         {
             if (args.Length > 0 && (ushort)args[0] != _instanceIndex) return;
-            OnEnterTrigger?.Invoke();
+            SharedEvent.Invoke(OnEnterTrigger);
         }
 
         /// <summary>

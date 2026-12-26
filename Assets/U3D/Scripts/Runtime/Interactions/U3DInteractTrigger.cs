@@ -184,7 +184,7 @@ namespace U3D
         /// </summary>
         private void OnInteractReceived(PeerId sender, object[] args)
         {
-            OnInteractTriggered?.Invoke();
+            SharedEvent.Invoke(OnInteractTriggered);
         }
 
         public void OnInteract()

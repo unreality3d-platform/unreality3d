@@ -184,7 +184,7 @@ namespace U3D
                 _wasOccupied = true;
                 if (triggerOnce && hasTriggered) return;
 
-                OnZoneOccupied?.Invoke();
+                SharedEvent.Invoke(OnZoneOccupied);
                 return;
             }
 
@@ -207,7 +207,7 @@ namespace U3D
             if (triggerOnce && hasTriggered) return;
 
             if (triggerOnce) hasTriggered = true;
-            OnZoneCleared?.Invoke();
+            SharedEvent.Invoke(OnZoneCleared);
         }
 
         /// <summary>

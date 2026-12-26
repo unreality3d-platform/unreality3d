@@ -105,6 +105,9 @@ namespace U3D
                 return;
             }
 
+            // A shared event runs this on every machine, so only the reporter's call counts.
+            if (SharedEvent.IsRunning && !Session.IsReporter) return;
+
             _spawnRequest.SendToReporter();
         }
 
