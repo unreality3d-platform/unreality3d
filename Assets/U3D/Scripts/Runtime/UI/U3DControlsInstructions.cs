@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using U3D.UI;
 
 namespace U3D
 {
@@ -20,7 +21,12 @@ namespace U3D
     ///
     /// All emitted text is ASCII. The default LiberationSans SDF font asset has no glyphs beyond
     /// Latin-1; anything outside that range renders as a missing-glyph box.
+    ///
+    /// Replaced by U3DInstructionsCard, which Add Instructions now creates. Kept so panels already
+    /// in scenes keep working.
     /// </summary>
+    [AddComponentMenu("")]
+    [Obsolete("Use U3D.UI.U3DInstructionsCard. Panels already in scenes keep working.")]
     public class U3DControlsInstructions : MonoBehaviour
     {
         [Tooltip("The input actions asset to read bindings from. Assigned automatically by the Add Instructions tool. At runtime the live player input asset is preferred, because it holds any rebinding overrides.")]
@@ -48,34 +54,6 @@ namespace U3D
 
         private static readonly HashSet<string> DESKTOP_DOUBLE_CLICK_ACTIONS = new HashSet<string> { "Teleport" };
 
-        private static readonly HashSet<string> POSE_CONTROL_TYPES = new HashSet<string> { "Vector3", "Quaternion", "Pose" };
-
-        private static readonly HashSet<string> XR_POSE_CONTROLS = new HashSet<string>
-        {
-            "deviceposition", "devicerotation", "devicepose", "devicevelocity", "deviceangularvelocity",
-            "centereyeposition", "centereyerotation", "pointer", "pointerposition", "pointerrotation",
-            "trackingstate", "istracked"
-        };
-
-        private static readonly Dictionary<string, string> KEY_DISPLAY_OVERRIDES =
-            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-            {
-                { "Left Button", "Left Mouse" },
-                { "Right Button", "Right Mouse" },
-                { "Middle Button", "Middle Mouse" },
-                { "Scroll/Y", "Mouse wheel" },
-                { "Scroll Y", "Mouse wheel" },
-                { "Scroll", "Mouse wheel" },
-                { "Delta", "Mouse movement" },
-                { "Escape", "Esc" },
-                { "Left Shift", "Shift" },
-                { "Right Shift", "Shift" },
-                { "Left Ctrl", "Ctrl" },
-                { "Left Control", "Ctrl" },
-                { "Left Alt", "Alt" }
-            };
-
-        private enum DeviceGroup { KeyboardMouse, XR }
         private enum InputNote { None, Toggle, Hold }
 
         private readonly struct Row
@@ -129,11 +107,11 @@ namespace U3D
         private sealed class BuildContext
         {
             public readonly InputActionMap Map;
-            public readonly DeviceGroup Device;
+            public readonly InputDeviceGroup Device;
             public readonly FeatureFlags Flags;
             public readonly HashSet<string> Consumed = new HashSet<string>();
 
-            public BuildContext(InputActionMap map, DeviceGroup device, FeatureFlags flags)
+            public BuildContext(InputActionMap map, InputDeviceGroup device, FeatureFlags flags)
             {
                 Map = map;
                 Device = device;
@@ -255,8 +233,8 @@ namespace U3D
             List<Row> vrRows = null;
             if (map != null)
             {
-                desktopRows = BuildDesktopRows(new BuildContext(map, DeviceGroup.KeyboardMouse, flags));
-                vrRows = BuildVRRows(new BuildContext(map, DeviceGroup.XR, flags));
+                desktopRows = BuildDesktopRows(new BuildContext(map, InputDeviceGroup.KeyboardMouse, flags));
+                vrRows = BuildVRRows(new BuildContext(map, InputDeviceGroup.XR, flags));
             }
             bool hasVR = vrRows != null && vrRows.Count > 0;
 
@@ -282,8 +260,8 @@ namespace U3D
         {
             var rows = new List<Row>();
 
-            string freeCursor = map != null ? DescribeAction(map, "Pause", DeviceGroup.KeyboardMouse, false) : null;
-            string click = map != null ? DescribeAction(map, "MouseLeft", DeviceGroup.KeyboardMouse, false) : null;
+            string freeCursor = map != null ? DescribeAction(map, "Pause", InputDeviceGroup.KeyboardMouse, false) : null;
+            string click = map != null ? DescribeAction(map, "MouseLeft", InputDeviceGroup.KeyboardMouse, false) : null;
             string clickText = click ?? "the mouse";
 
             if (freeCursor != null)
@@ -291,7 +269,7 @@ namespace U3D
             else
                 rows.Add(new Row("Desktop", $"Click menus and buttons with {clickText}"));
 
-            string exit = map != null ? DescribeAction(map, "Escape", DeviceGroup.KeyboardMouse, false) : null;
+            string exit = map != null ? DescribeAction(map, "Escape", InputDeviceGroup.KeyboardMouse, false) : null;
             if (exit != null)
                 rows.Add(new Row("Browser", $"Press {exit} to give the cursor back to your browser"));
 
@@ -380,9 +358,9 @@ namespace U3D
             foreach (InputAction action in ctx.Map.actions)
             {
                 if (ctx.Consumed.Contains(action.name)) continue;
-                if (IsPoseAction(action)) continue;
+                if (U3DInputLabels.IsPoseAction(action)) continue;
                 if (!ctx.Flags.IsActionEnabled(action.name)) continue;
-                AddRow(rows, PrettifyActionName(action.name), GetBindingDisplayString(action, ctx.Device, true));
+                AddRow(rows, PrettifyActionName(action.name), U3DInputLabels.GetBindingDisplayString(action, ctx.Device, true));
             }
         }
 
@@ -400,12 +378,12 @@ namespace U3D
             {
                 ctx.Consumed.Add(name);
                 if (!ctx.Flags.IsActionEnabled(name)) continue;
-                if (ctx.Device == DeviceGroup.XR && VR_NON_FUNCTIONAL_ACTIONS.Contains(name)) continue;
+                if (ctx.Device == InputDeviceGroup.XR && VR_NON_FUNCTIONAL_ACTIONS.Contains(name)) continue;
 
                 string display = DescribeAction(ctx.Map, name, ctx.Device, true);
                 if (display == null) continue;
 
-                if (ctx.Device == DeviceGroup.KeyboardMouse
+                if (ctx.Device == InputDeviceGroup.KeyboardMouse
                     && DESKTOP_DOUBLE_CLICK_ACTIONS.Contains(name)
                     && !display.StartsWith("Double", StringComparison.Ordinal))
                     display = "Double-click " + display;
@@ -427,234 +405,11 @@ namespace U3D
             }
         }
 
-        private static string DescribeAction(InputActionMap map, string actionName, DeviceGroup device, bool includeInteractions)
+        private static string DescribeAction(InputActionMap map, string actionName, InputDeviceGroup device, bool includeInteractions)
         {
             InputAction action = map.FindAction(actionName);
-            if (action == null || IsPoseAction(action)) return null;
-            return GetBindingDisplayString(action, device, includeInteractions);
-        }
-
-        private static bool IsPoseAction(InputAction action)
-        {
-            return !string.IsNullOrEmpty(action.expectedControlType)
-                && POSE_CONTROL_TYPES.Contains(action.expectedControlType);
-        }
-
-        private static string GetBindingDisplayString(InputAction action, DeviceGroup device, bool includeInteractions)
-        {
-            var entries = new List<string>();
-            var bindings = action.bindings;
-
-            for (int i = 0; i < bindings.Count; i++)
-            {
-                InputBinding binding = bindings[i];
-
-                if (binding.isComposite)
-                {
-                    int end = i + 1;
-                    while (end < bindings.Count && bindings[end].isPartOfComposite)
-                        end++;
-
-                    string composite = FormatComposite(bindings, i, end, device);
-                    if (includeInteractions)
-                        composite = ApplyInteractions(composite, binding.effectiveInteractions, action.interactions, false);
-                    AddUnique(entries, composite);
-
-                    i = end - 1;
-                    continue;
-                }
-
-                if (binding.isPartOfComposite) continue;
-
-                string path = binding.effectivePath;
-                if (!MatchesDevice(path, device)) continue;
-
-                string display = FormatControl(path, device);
-                if (includeInteractions)
-                    display = ApplyInteractions(display, binding.effectiveInteractions, action.interactions, path.Contains("<Mouse>"));
-                AddUnique(entries, display);
-            }
-
-            return entries.Count > 0 ? string.Join(" or ", entries) : null;
-        }
-
-        private static void AddUnique(List<string> entries, string value)
-        {
-            if (!string.IsNullOrEmpty(value) && !entries.Contains(value))
-                entries.Add(value);
-        }
-
-        private static string ApplyInteractions(string display, string bindingInteractions, string actionInteractions, bool isMouse)
-        {
-            if (string.IsNullOrEmpty(display)) return display;
-
-            string all = (bindingInteractions ?? string.Empty) + ";" + (actionInteractions ?? string.Empty);
-
-            if (all.IndexOf("MultiTap", StringComparison.OrdinalIgnoreCase) >= 0)
-                return (isMouse ? "Double-click " : "Double-press ") + display;
-
-            if (all.IndexOf("Hold", StringComparison.OrdinalIgnoreCase) >= 0)
-                return "Hold " + display;
-
-            return display;
-        }
-
-        private static string FormatComposite(IReadOnlyList<InputBinding> bindings, int compositeIndex, int end, DeviceGroup device)
-        {
-            var partOrder = new List<string>();
-            var keysByPart = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
-
-            for (int j = compositeIndex + 1; j < end; j++)
-            {
-                InputBinding part = bindings[j];
-                if (!MatchesDevice(part.effectivePath, device)) continue;
-
-                string display = FormatControl(part.effectivePath, device);
-                if (string.IsNullOrEmpty(display)) continue;
-
-                string partName = part.name ?? string.Empty;
-                if (!keysByPart.TryGetValue(partName, out List<string> keys))
-                {
-                    keys = new List<string>();
-                    keysByPart[partName] = keys;
-                    partOrder.Add(partName);
-                }
-                keys.Add(display);
-            }
-
-            if (partOrder.Count == 0) return null;
-
-            if (partOrder.Count == 4
-                && keysByPart.ContainsKey("up") && keysByPart.ContainsKey("down")
-                && keysByPart.ContainsKey("left") && keysByPart.ContainsKey("right"))
-                partOrder = new List<string> { "up", "left", "down", "right" };
-
-            int groupCount = 0;
-            foreach (string name in partOrder)
-                groupCount = Mathf.Max(groupCount, keysByPart[name].Count);
-
-            var groups = new List<string>();
-            for (int g = 0; g < groupCount; g++)
-            {
-                var groupKeys = new List<string>();
-                foreach (string name in partOrder)
-                {
-                    List<string> keys = keysByPart[name];
-                    if (g < keys.Count) groupKeys.Add(keys[g]);
-                }
-                AddUnique(groups, FormatKeyGroup(groupKeys));
-            }
-
-            return groups.Count > 0 ? string.Join(" or ", groups) : null;
-        }
-
-        private static string FormatKeyGroup(List<string> keys)
-        {
-            if (keys.Count == 0) return null;
-
-            if (keys.Count == 4 && keys.TrueForAll(k => k.EndsWith(" Arrow", StringComparison.OrdinalIgnoreCase)))
-                return "Arrow keys";
-
-            if (keys.Count == 4 && keys.TrueForAll(k => k.Length == 1))
-                return string.Concat(keys);
-
-            return string.Join(" / ", keys);
-        }
-
-        private static bool MatchesDevice(string path, DeviceGroup device)
-        {
-            if (string.IsNullOrEmpty(path)) return false;
-
-            bool isXR = path.Contains("<XR") || path.Contains("<WebXR");
-            if (device == DeviceGroup.XR) return isXR;
-
-            if (isXR) return false;
-            return path.Contains("<Keyboard>") || path.Contains("<Mouse>");
-        }
-
-        private static string FormatControl(string path, DeviceGroup device)
-        {
-            return device == DeviceGroup.XR ? FormatXRControl(path) : FormatKeyboardMouseControl(path);
-        }
-
-        private static string FormatKeyboardMouseControl(string path)
-        {
-            string display = InputControlPath.ToHumanReadableString(
-                path,
-                InputControlPath.HumanReadableStringOptions.OmitDevice);
-
-            if (string.IsNullOrEmpty(display)) return null;
-
-            return KEY_DISPLAY_OVERRIDES.TryGetValue(display, out string replacement) ? replacement : display;
-        }
-
-        private static string FormatXRControl(string path)
-        {
-            string hand = null;
-            if (path.IndexOf("{LeftHand}", StringComparison.OrdinalIgnoreCase) >= 0) hand = "Left";
-            else if (path.IndexOf("{RightHand}", StringComparison.OrdinalIgnoreCase) >= 0) hand = "Right";
-
-            int slash = path.IndexOf('/');
-            if (slash < 0 || slash >= path.Length - 1) return null;
-
-            string raw = path.Substring(slash + 1)
-                .Replace("{", string.Empty)
-                .Replace("}", string.Empty)
-                .Replace("/", string.Empty)
-                .Replace(" ", string.Empty);
-            if (raw.Length == 0) return null;
-
-            string key = raw.ToLowerInvariant();
-            if (XR_POSE_CONTROLS.Contains(key)) return null;
-
-            string label = GetXRControlLabel(key, hand)
-                ?? Regex.Replace(raw, "([a-z0-9])([A-Z])", "$1 $2").ToLowerInvariant();
-
-            if (hand != null) return hand + " " + label;
-            return char.ToUpperInvariant(label[0]) + label.Substring(1);
-        }
-
-        private static string GetXRControlLabel(string key, string hand)
-        {
-            switch (key)
-            {
-                case "trigger":
-                case "triggerbutton":
-                case "triggerpressed":
-                    return "trigger";
-                case "grip":
-                case "gripbutton":
-                case "grippressed":
-                    return "grip";
-                case "primarybutton":
-                case "primarypressed":
-                    return hand == "Left" ? "X button" : hand == "Right" ? "A button" : "A / X button";
-                case "secondarybutton":
-                case "secondarypressed":
-                    return hand == "Left" ? "Y button" : hand == "Right" ? "B button" : "B / Y button";
-                case "menu":
-                case "menubutton":
-                    return "menu button";
-                case "primary2daxis":
-                case "thumbstick":
-                case "joystick":
-                    return "thumbstick";
-                case "primary2daxisclick":
-                case "thumbstickclick":
-                case "thumbstickclicked":
-                case "joystickclicked":
-                    return "thumbstick click";
-                case "secondary2daxis":
-                case "touchpad":
-                case "trackpad":
-                    return "touchpad";
-                case "secondary2daxisclick":
-                case "touchpadclicked":
-                case "trackpadclicked":
-                    return "touchpad click";
-                default:
-                    return null;
-            }
+            if (action == null || U3DInputLabels.IsPoseAction(action)) return null;
+            return U3DInputLabels.GetBindingDisplayString(action, device, includeInteractions);
         }
 
         private static string PrettifyActionName(string actionName)

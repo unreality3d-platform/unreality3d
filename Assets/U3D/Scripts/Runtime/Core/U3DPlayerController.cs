@@ -1686,6 +1686,8 @@ public class U3DPlayerController : MonoBehaviour
     public bool EnableAutoRun => enableAutoRun;
     public bool EnableTeleport => enableTeleport;
     public bool EnableViewZoom => enableViewZoom;
+    /// <summary>Whether the mouse turns the view without a button held.</summary>
+    public bool EnableAlwaysFreeLook => enableAlwaysFreeLook;
     /// <summary>Whether the mouse wheel moves the camera between first and third person.</summary>
     public bool EnableScrollCameraDistance => perspectiveMode == PerspectiveMode.SmoothScroll;
     public Transform RawHmdReference => _rawHmdReference;

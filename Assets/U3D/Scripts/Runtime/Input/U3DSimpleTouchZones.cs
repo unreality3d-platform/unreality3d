@@ -144,6 +144,26 @@ namespace U3D.Input
             }
         }
 
+        private static bool _headsetBrowserChecked;
+        private static bool _isHeadsetBrowser;
+
+        /// <summary>
+        /// True when the page is open in a VR headset's own browser, before or during VR. A PC with a
+        /// tethered headset is not one. Read once from U3DTouchDetection.jslib. Always false in the Editor.
+        /// </summary>
+        public static bool IsHeadsetBrowser
+        {
+            get
+            {
+                if (!_headsetBrowserChecked)
+                {
+                    _isHeadsetBrowser = QueryHeadsetBrowser();
+                    _headsetBrowserChecked = true;
+                }
+                return _isHeadsetBrowser;
+            }
+        }
+
         /// <summary>
         /// Whether on-screen touch control hints, and the touch layout of screen UI, should
         /// be visible. True once touch controls exist, on a touch-primary device from the
@@ -160,7 +180,19 @@ namespace U3D.Input
 #if UNITY_WEBGL && !UNITY_EDITOR
         [System.Runtime.InteropServices.DllImport("__Internal")]
         private static extern int U3D_IsTouchPrimaryDevice();
+
+        [System.Runtime.InteropServices.DllImport("__Internal")]
+        private static extern int U3D_IsHeadsetBrowser();
 #endif
+
+        private static bool QueryHeadsetBrowser()
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            return U3D_IsHeadsetBrowser() == 1;
+#else
+            return false;
+#endif
+        }
 
         private static bool QueryTouchPrimaryDevice()
         {

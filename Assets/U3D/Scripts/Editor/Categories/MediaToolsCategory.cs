@@ -4,7 +4,6 @@ using U3D;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Audio;
-using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using UnityEngine.Video;
 
@@ -34,7 +33,7 @@ namespace U3D.Editor
                 new CreatorTool("🟢 Add Audio Player", "Audio with playback controls visitors can use: play/pause, a progress bar, and the track title and time. After placing, select the Audio Player and add tracks: an audio clip, or a direct .mp3, .ogg or .wav link that streams so long audio stays out of your build. Scale the Audio Player to resize the controls.", CreateAudioPlayer),
                 new CreatorTool("🟢 Make Audio Player", "Adds an Audio Player to the selected object, with its controls sized to the object and placed just above it. Add tracks on the Audio Player in the Inspector.", MakeAudioPlayer, true),
                 new CreatorTool("🟢 Add Mirror", "Reflective surface for vanity mirrors, avatar viewing, or scene composition. Each mirror creates its own render texture asset in Assets/U3D/U3D_Assets/Mirrors/.", CreateMirror),
-                new CreatorTool("🟢 Add Instructions", "Worldspace UI showing default movement and control patterns with all current input bindings. Updates automatically if you remap controls.", CreateMovementInstructions),
+                new CreatorTool("🟢 Add Instructions", "A short card that shows visitors the controls for the device they are using, on the loading screen and again when they arrive. It fades once they start moving, and they can reopen it with the I key, or the small i button on phones and in VR. Choose which actions it lists in the Inspector.", U3DInstructionsTools.AddInstructions),
                 new CreatorTool("🟢 Add Touch Controls", "Move and Look circles in the bottom corners of the screen, shown only on phones and tablets so visitors know where to put their thumbs. Touches pass straight through to the touch controls. Swap in your own circle art on the Move Hint and Look Hint images.", CreateTouchControlHints),
                 new CreatorTool("🟢 Add Settings UI", "Adds the U3D Settings UI prefab. Players use this to adjust audio, graphics, and controls at runtime.", AddSettingsUI),
                 new CreatorTool("🟢 Add Screenspace UI", "Screen overlay canvas with title and body text. Good for HUDs, menus, or info overlays. Add your own buttons and content.", CreateScreenspaceUI),
@@ -724,180 +723,6 @@ namespace U3D.Editor
             Selection.activeGameObject = root;
             EditorGUIUtility.PingObject(root);
             EditorUtility.SetDirty(root);
-        }
-
-        // -----------------------------──────────────────
-        // Movement Instructions
-        // -----------------------------──────────────────
-
-        private static void CreateMovementInstructions()
-        {
-            // Editor-side lookups. The asset reference is serialized onto the runtime component
-            // below; the flags source is only for the preview bake — at runtime the component
-            // reads the spawned player instance instead.
-            InputActionAsset inputAsset = FindInputActionAsset();
-            string instructionText = U3DControlsInstructions.BuildText(inputAsset, FindPlayerControllerForFlags());
-
-            GameObject canvasObj = new GameObject("Instructions");
-
-            Canvas canvas = canvasObj.AddComponent<Canvas>();
-            canvas.renderMode = RenderMode.WorldSpace;
-
-            canvasObj.AddComponent<CanvasGroup>();
-            canvasObj.AddComponent<GraphicRaycaster>();
-
-            U3DWorldspaceUI worldspaceUI = canvasObj.AddComponent<U3DWorldspaceUI>();
-            worldspaceUI.faceCamera = true;
-
-            RectTransform canvasRect = canvasObj.GetComponent<RectTransform>();
-            canvasRect.sizeDelta = new Vector2(500, 600);
-            canvasRect.localScale = Vector3.one * 0.005f;
-
-            var uiResources = new DefaultControls.Resources();
-            var tmpResources = new TMP_DefaultControls.Resources();
-
-            // Background panel
-            GameObject panelObj = DefaultControls.CreatePanel(uiResources);
-            panelObj.name = "Panel";
-            panelObj.transform.SetParent(canvasObj.transform, false);
-            panelObj.layer = LayerMask.NameToLayer("UI");
-
-            RectTransform panelRect = panelObj.GetComponent<RectTransform>();
-            panelRect.anchorMin = Vector2.zero;
-            panelRect.anchorMax = Vector2.one;
-            panelRect.offsetMin = Vector2.zero;
-            panelRect.offsetMax = Vector2.zero;
-
-            U3DUIStyle.ApplyPanelStyle(panelObj);
-
-            // Title
-            GameObject titleObj = TMP_DefaultControls.CreateText(tmpResources);
-            titleObj.name = "Title";
-            titleObj.transform.SetParent(panelObj.transform, false);
-            titleObj.layer = LayerMask.NameToLayer("UI");
-
-            RectTransform titleRect = titleObj.GetComponent<RectTransform>();
-            titleRect.anchorMin = new Vector2(0.05f, 0.9f);
-            titleRect.anchorMax = new Vector2(0.95f, 0.98f);
-            titleRect.offsetMin = Vector2.zero;
-            titleRect.offsetMax = Vector2.zero;
-
-            TextMeshProUGUI titleTMP = titleObj.GetComponent<TextMeshProUGUI>();
-            if (titleTMP != null)
-            {
-                titleTMP.text = "CONTROLS";
-                U3DUIStyle.ApplyTitleStyle(titleTMP);
-                titleTMP.raycastTarget = false;
-            }
-
-            // Scrollable content area
-            GameObject scrollObj = DefaultControls.CreateScrollView(uiResources);
-            scrollObj.name = "Scroll View";
-            scrollObj.transform.SetParent(panelObj.transform, false);
-            scrollObj.layer = LayerMask.NameToLayer("UI");
-
-            RectTransform scrollRect = scrollObj.GetComponent<RectTransform>();
-            scrollRect.anchorMin = new Vector2(0.03f, 0.03f);
-            scrollRect.anchorMax = new Vector2(0.97f, 0.88f);
-            scrollRect.offsetMin = Vector2.zero;
-            scrollRect.offsetMax = Vector2.zero;
-
-            // ApplyScrollViewStyle: vertical-only, transparent background, flat scrollbar sprites,
-            // narrow scrollbar width.
-            U3DUIStyle.ApplyScrollViewStyle(scrollObj);
-
-            Transform contentArea = scrollObj.transform.Find("Viewport/Content");
-
-            // Instruction text
-            GameObject textObj = TMP_DefaultControls.CreateText(tmpResources);
-            textObj.name = "Instructions Text";
-            textObj.transform.SetParent(contentArea, false);
-            textObj.layer = LayerMask.NameToLayer("UI");
-
-            RectTransform textRect = textObj.GetComponent<RectTransform>();
-            textRect.anchorMin = new Vector2(0f, 1f);
-            textRect.anchorMax = new Vector2(1f, 1f);
-            textRect.pivot = new Vector2(0.5f, 1f);
-            textRect.sizeDelta = new Vector2(0f, 0f);
-            textRect.anchoredPosition = Vector2.zero;
-
-            TextMeshProUGUI instructionTMP = textObj.GetComponent<TextMeshProUGUI>();
-            if (instructionTMP != null)
-            {
-                instructionTMP.text = instructionText;
-                U3DUIStyle.ApplyBodyStyle(instructionTMP);
-                instructionTMP.alignment = TextAlignmentOptions.TopLeft;
-                instructionTMP.textWrappingMode = TextWrappingModes.Normal;
-                // Must be false — this text fills the entire scroll view content area.
-                // With raycastTarget = true, the text swallows drag events and creators
-                // can't scroll by clicking on the text itself.
-                instructionTMP.raycastTarget = false;
-            }
-
-            // Runtime text owner: rebuilds the controls list at scene start from the live input
-            // asset and the spawned player's flags, overwriting the preview bake above. This is
-            // what makes existing canvases pick up future binding changes without regeneration.
-            U3DControlsInstructions runtimeInstructions = canvasObj.AddComponent<U3DControlsInstructions>();
-            runtimeInstructions.Configure(inputAsset, instructionTMP);
-
-            // Auto-size content to fit text
-            ContentSizeFitter fitter = textObj.AddComponent<ContentSizeFitter>();
-            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
-
-            if (contentArea != null)
-            {
-                VerticalLayoutGroup layout = contentArea.gameObject.AddComponent<VerticalLayoutGroup>();
-                layout.padding = new RectOffset(10, 10, 10, 10);
-                layout.childControlWidth = true;
-                layout.childControlHeight = true;
-                layout.childForceExpandWidth = true;
-                layout.childForceExpandHeight = false;
-
-                ContentSizeFitter contentFitter = contentArea.gameObject.AddComponent<ContentSizeFitter>();
-                contentFitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            }
-
-            PositionInScene(canvasObj);
-            Selection.activeGameObject = canvasObj;
-            EditorGUIUtility.PingObject(canvasObj);
-            EditorUtility.SetDirty(canvasObj);
-        }
-
-        private static U3DPlayerController FindPlayerControllerForFlags()
-        {
-            // Prefer a Player Controller that's actually in the open scene — reflects
-            // any scene-level overrides the creator has made.
-            U3DPlayerController inScene = Object.FindAnyObjectByType<U3DPlayerController>(
-                FindObjectsInactive.Include);
-            if (inScene != null) return inScene;
-
-            // Fall back to the prefab — covers the common case where the creator
-            // hasn't dropped the player into the scene yet.
-            string[] guids = AssetDatabase.FindAssets("U3D_PlayerController t:Prefab");
-            foreach (string guid in guids)
-            {
-                string path = AssetDatabase.GUIDToAssetPath(guid);
-                GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
-                if (prefab == null) continue;
-                var controller = prefab.GetComponent<U3DPlayerController>();
-                if (controller != null) return controller;
-            }
-
-            return null;
-        }
-
-        private static InputActionAsset FindInputActionAsset()
-        {
-            string[] guids = AssetDatabase.FindAssets("U3DInputActions t:InputActionAsset");
-            if (guids.Length == 0)
-                guids = AssetDatabase.FindAssets("t:InputActionAsset", new[] { "Assets/U3D" });
-
-            if (guids.Length == 0)
-                return null;
-
-            string path = AssetDatabase.GUIDToAssetPath(guids[0]);
-            return AssetDatabase.LoadAssetAtPath<InputActionAsset>(path);
         }
 
         // -----------------------------──────────────────

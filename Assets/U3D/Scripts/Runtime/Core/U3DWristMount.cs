@@ -18,11 +18,14 @@ namespace U3D.UI
     /// and that layer is masked out of every other camera while it renders, so mirrors do not show
     /// the menu. Created by the first canvas held and destroyed after the last release. Canvases
     /// stay hidden until the hand resolves.
+    ///
+    /// The Side slot sits beside the Upper canvas without moving the column. Float shows a canvas at a
+    /// fixed place in the world instead, with the same restore and the same hiding from mirrors.
     /// </summary>
     [DisallowMultipleComponent]
     public class U3DWristMount : MonoBehaviour
     {
-        public enum Slot { Upper, Lower }
+        public enum Slot { Upper, Lower, Side }
 
         [Tooltip("Signed distance from the wrist joint along the forearm line, in metres: positive toward the fingers, negative up the forearm. The column is centred here. The height above the hand is VR Wrist Menu Height on the U3D Player Controller.")]
         [SerializeField] private float anchorDistance = 0f;
@@ -45,6 +48,7 @@ namespace U3D.UI
         {
             public Canvas Canvas;
             public Slot Slot;
+            public bool Floating;
             public Vector2 SizePoints;
             public float ClosedHeaderPoints;
             public float HeaderPoints;
@@ -70,7 +74,8 @@ namespace U3D.UI
 
         /// <summary>
         /// Holds a canvas on the wrist. sizePoints is the canvas size in screen points; headerPoints is
-        /// how much of an Upper canvas's top shows while it is closed, which fixes the column's layout.
+        /// how much of an Upper canvas's top shows while it is closed, which fixes the column's layout, or
+        /// the height of a Side canvas's visible control, which lines it up with the Upper header.
         /// </summary>
         public static void Hold(Canvas canvas, Slot slot, Vector2 sizePoints, float headerPoints = 0f)
         {
@@ -92,10 +97,33 @@ namespace U3D.UI
             _instance.Layout();
         }
 
+        /// <summary>
+        /// Shows a canvas as a panel standing at a world position, hidden from mirrors. Calling it
+        /// again moves the panel. Release restores the canvas.
+        /// </summary>
+        public static void Float(Canvas canvas, Vector2 sizePoints, float worldMetresPerPoint, Vector3 position, Quaternion rotation)
+        {
+            if (canvas == null) return;
+            if (_instance == null)
+                _instance = new GameObject("U3D Wrist Mount").AddComponent<U3DWristMount>();
+            _instance.AddFloating(canvas, sizePoints, worldMetresPerPoint, position, rotation);
+        }
+
         public static void Release(Canvas canvas)
         {
             if (_instance == null || canvas == null) return;
             _instance.Remove(canvas);
+        }
+
+        /// <summary>
+        /// Destroys a held canvas instead of restoring it, for an owner that is itself being destroyed
+        /// and so cannot take the canvas back.
+        /// </summary>
+        public static void Discard(Canvas canvas)
+        {
+            if (canvas == null) return;
+            if (_instance != null) _instance.Forget(canvas);
+            Destroy(canvas.gameObject);
         }
 
         private void OnEnable()
@@ -177,7 +205,7 @@ namespace U3D.UI
             held.LayerApplied = false;
         }
 
-        private void Add(Canvas canvas, Slot slot, Vector2 sizePoints, float headerPoints)
+        private Held FindOrCapture(Canvas canvas)
         {
             Held held = Find(canvas);
             RectTransform rect = (RectTransform)canvas.transform;
@@ -203,6 +231,34 @@ namespace U3D.UI
                 _held.Add(held);
             }
 
+            return held;
+        }
+
+        private void AddFloating(Canvas canvas, Vector2 sizePoints, float worldMetresPerPoint, Vector3 position, Quaternion rotation)
+        {
+            Held held = FindOrCapture(canvas);
+            held.Floating = true;
+            held.SizePoints = sizePoints;
+
+            RectTransform rect = (RectTransform)canvas.transform;
+            canvas.renderMode = RenderMode.WorldSpace;
+            rect.pivot = new Vector2(0.5f, 0.5f);
+            rect.sizeDelta = sizePoints;
+            float parentScale = rect.parent != null ? Mathf.Abs(rect.parent.lossyScale.x) : 1f;
+            rect.localScale = Vector3.one * (worldMetresPerPoint / (parentScale > 1e-5f ? parentScale : 1f));
+            rect.SetPositionAndRotation(position, rotation);
+
+            if (_localLayer < 0 && U3DGazePointer.Instance != null)
+                _localLayer = FindLocalOnlyLayer(U3DGazePointer.Instance.PlayerCamera);
+            Show(held);
+        }
+
+        private void Add(Canvas canvas, Slot slot, Vector2 sizePoints, float headerPoints)
+        {
+            Held held = FindOrCapture(canvas);
+            RectTransform rect = (RectTransform)canvas.transform;
+
+            held.Floating = false;
             held.Slot = slot;
             held.SizePoints = sizePoints;
             held.ClosedHeaderPoints = headerPoints;
@@ -217,7 +273,7 @@ namespace U3D.UI
 
             Layout();
 
-            if (_placed) ShowOnHand(held);
+            if (_placed) Show(held);
             else canvas.enabled = false;
         }
 
@@ -230,8 +286,11 @@ namespace U3D.UI
             RestoreLayers(held);
 
             RectTransform rect = (RectTransform)canvas.transform;
-            rect.SetParent(held.Parent, false);
-            if (held.Parent != null) rect.SetSiblingIndex(held.SiblingIndex);
+            if (!held.Floating)
+            {
+                rect.SetParent(held.Parent, false);
+                if (held.Parent != null) rect.SetSiblingIndex(held.SiblingIndex);
+            }
             rect.localRotation = Quaternion.identity;
             rect.localScale = held.LocalScale;
             rect.pivot = held.Pivot;
@@ -246,6 +305,14 @@ namespace U3D.UI
             else Layout();
         }
 
+        private void Forget(Canvas canvas)
+        {
+            Held held = Find(canvas);
+            if (held == null) return;
+            _held.Remove(held);
+            if (_held.Count == 0) Destroy(gameObject);
+        }
+
         private Held Find(Canvas canvas)
         {
             foreach (var held in _held)
@@ -256,7 +323,7 @@ namespace U3D.UI
         private Held FindSlot(Slot slot)
         {
             foreach (var held in _held)
-                if (held.Slot == slot) return held;
+                if (!held.Floating && held.Slot == slot) return held;
             return null;
         }
 
@@ -272,6 +339,18 @@ namespace U3D.UI
 
             if (upper != null) PlaceCanvas(upper, top, upperDepth);
             if (lower != null) PlaceCanvas(lower, top - header - gapPoints, 0f);
+
+            Held side = FindSlot(Slot.Side);
+            if (side == null) return;
+
+            Held beside = upper != null ? upper : lower;
+            float sideX = beside != null ? (beside.SizePoints.x + side.SizePoints.x) * 0.5f + gap / metresPerPoint : 0f;
+            float sideTop = side.SizePoints.y * 0.5f;
+            if (upper != null) sideTop = top - closedHeader + (side.SizePoints.y + side.ClosedHeaderPoints) * 0.5f;
+            else if (lower != null) sideTop = top;
+
+            PlaceCanvas(side, sideTop, upperDepth);
+            side.Canvas.transform.localPosition += Vector3.right * (sideX * metresPerPoint);
         }
 
         private void PlaceCanvas(Held held, float topPoints, float towardViewer)
@@ -325,10 +404,10 @@ namespace U3D.UI
             _localLayer = FindLocalOnlyLayer(U3DGazePointer.Instance.PlayerCamera);
             _placed = true;
             foreach (var held in _held)
-                ShowOnHand(held);
+                Show(held);
         }
 
-        private void ShowOnHand(Held held)
+        private void Show(Held held)
         {
             ApplyLocalLayer(held);
             held.Canvas.worldCamera = U3DGazePointer.Instance != null ? U3DGazePointer.Instance.PlayerCamera : null;

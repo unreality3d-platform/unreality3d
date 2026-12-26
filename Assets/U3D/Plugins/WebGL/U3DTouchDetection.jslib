@@ -1,4 +1,9 @@
 mergeInto(LibraryManager.library, {
+    U3D_IsHeadsetBrowser: function () {
+        var ua = (navigator && navigator.userAgent) ? navigator.userAgent : '';
+        return /OculusBrowser|PicoBrowser|\bQuest\b/.test(ua) ? 1 : 0;
+    },
+
     U3D_IsTouchPrimaryDevice: function () {
         var ua = (navigator && navigator.userAgent) ? navigator.userAgent : '';
         if (/OculusBrowser|PicoBrowser|\bQuest\b/.test(ua)) return 0;
