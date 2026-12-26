@@ -115,6 +115,7 @@ namespace U3D.Net
 
             _components.Clear();
             GetComponentsInChildren(true, _components);
+            _components.RemoveAll(BelongsToNestedEntity);
             for (int i = 0; i < _components.Count; i++)
                 _components[i].BindEntity(this);
 
@@ -136,6 +137,24 @@ namespace U3D.Net
 #if UNITY_EDITOR
             ValidateMessageKeys();
 #endif
+        }
+
+        /// <summary>
+        /// Whether a component below this object is started by a nested entity instead.
+        ///
+        /// Only a nested entity with a life of its own takes its components: one placed in
+        /// the scene with an authored ID, or one already live. A nested entity inside a
+        /// spawned prefab has ID 0 and is never registered, so its components stay with
+        /// this entity. Skipping those too would leave them started by nobody.
+        /// </summary>
+        private bool BelongsToNestedEntity(NetComponent component)
+        {
+            for (Transform t = component.transform; t != null && t != transform; t = t.parent)
+            {
+                if (!t.TryGetComponent(out NetEntity nested)) continue;
+                if (nested._isLive || IsAuthoredId(nested._id)) return true;
+            }
+            return false;
         }
 
         internal void InvokeDespawn()
