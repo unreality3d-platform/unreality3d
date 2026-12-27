@@ -64,6 +64,9 @@ namespace U3D
         private RenderTexture renderTexture;
         private Renderer quadRenderer;
         private bool hasStartedOnce = false;
+        private bool inProgress;
+        private SharedEvent.Context playedBy;
+        private SharedEvent.Context startedBy;
 
         void Awake()
         {
@@ -120,7 +123,7 @@ namespace U3D
             videoPlayer.loopPointReached += HandleVideoFinished;
 
             if (playOnAwake && !string.IsNullOrEmpty(videoURL))
-                Play();
+                SharedEvent.Run(Play);
         }
 
         private void CreateRenderTexture()
@@ -174,6 +177,8 @@ namespace U3D
 
             if (string.IsNullOrEmpty(videoURL)) return;
 
+            playedBy = SharedEvent.Current;
+
             // If already prepared with this URL, just resume — don't reassign url,
             // which would invalidate the prepared state and restart from frame 0.
             if (videoPlayer.isPrepared && videoPlayer.url == videoURL)
@@ -210,6 +215,7 @@ namespace U3D
         public void Stop()
         {
             videoPlayer.Stop();
+            inProgress = false;
             UpdatePlayPauseText(false);
         }
 
@@ -235,20 +241,32 @@ namespace U3D
         {
             hasStartedOnce = true;
             UpdatePlayPauseText(true);
-            OnVideoStarted?.Invoke();
+
+            // Pausing and resuming does not change who the video was started for.
+            if (!inProgress)
+            {
+                inProgress = true;
+                startedBy = playedBy;
+            }
+
+            SharedEvent.Invoke(OnVideoStarted, playedBy);
         }
 
         private void HandleVideoFinished(VideoPlayer source)
         {
             if (!loopVideo)
+            {
+                inProgress = false;
                 UpdatePlayPauseText(false);
+            }
 
-            OnVideoFinished?.Invoke();
+            SharedEvent.Invoke(OnVideoFinished, startedBy);
         }
 
         private void HandleVideoError(VideoPlayer source, string message)
         {
-            OnVideoError?.Invoke();
+            inProgress = false;
+            SharedEvent.Invoke(OnVideoError, playedBy);
         }
 
         // -----------------------------──────────────────

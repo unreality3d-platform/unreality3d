@@ -98,6 +98,7 @@ namespace U3D
         private bool sourcePaused;
         private bool announcedStart;
         private bool errorRaised;
+        private SharedEvent.Context startedBy;
         private int loadToken;
         private float nextSaveTime;
         private float nextVolumeReadTime;
@@ -149,7 +150,7 @@ namespace U3D
         void Start()
         {
             if (playOnAwake)
-                Play();
+                SharedEvent.Run(Play);
         }
 
         void Update()
@@ -163,13 +164,13 @@ namespace U3D
                     errorRaised = true;
                     wantsPlay = false;
                     IsLoading = false;
-                    OnAudioError?.Invoke();
+                    SharedEvent.Invoke(OnAudioError, startedBy);
                 }
 
                 if (IsPlaying && !announcedStart)
                 {
                     announcedStart = true;
-                    OnAudioStarted?.Invoke();
+                    SharedEvent.Invoke(OnAudioStarted, startedBy);
                 }
 
                 if (resumePosition && IsPlaying && Time.unscaledTime >= nextSaveTime)
@@ -259,6 +260,8 @@ namespace U3D
                 Resume();
                 return;
             }
+
+            startedBy = SharedEvent.Current;
 
             if (currentIndex >= 0)
             {
@@ -405,7 +408,7 @@ namespace U3D
 
         private void HandleTrackEnded()
         {
-            OnAudioFinished?.Invoke();
+            SharedEvent.Invoke(OnAudioFinished, startedBy);
 
             int next = currentIndex + 1;
             if (advanceToNextTrack && next < tracks.Count)

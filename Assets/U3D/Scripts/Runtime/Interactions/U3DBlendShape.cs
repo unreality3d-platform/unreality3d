@@ -82,7 +82,7 @@ namespace U3D
             if (_morphCoroutine != null)
                 StopCoroutine(_morphCoroutine);
 
-            _morphCoroutine = StartCoroutine(MorphCoroutine(targetWeight));
+            _morphCoroutine = StartCoroutine(MorphCoroutine(targetWeight, SharedEvent.Current));
         }
 
         /// <summary>Set the blend shape weight immediately, with no animation.</summary>
@@ -99,7 +99,7 @@ namespace U3D
             skinnedMesh.SetBlendShapeWeight(blendShapeIndex, targetWeight);
         }
 
-        private IEnumerator MorphCoroutine(float targetWeight)
+        private IEnumerator MorphCoroutine(float targetWeight, SharedEvent.Context startedBy)
         {
             OnMorphStarted?.Invoke();
 
@@ -120,7 +120,7 @@ namespace U3D
 
             skinnedMesh.SetBlendShapeWeight(blendShapeIndex, targetWeight);
             _morphCoroutine = null;
-            OnMorphComplete?.Invoke();
+            SharedEvent.Invoke(OnMorphComplete, startedBy);
         }
 
         private bool Ready()

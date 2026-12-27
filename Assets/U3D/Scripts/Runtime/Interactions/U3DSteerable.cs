@@ -312,18 +312,21 @@ namespace U3D
 
             if (_driverPose == null) return;
 
+            // This player is driving. The other machines raise the same events for them.
+            Net.PeerId driver = Net.Net.Session != null ? Net.Net.Session.LocalPeer : Net.PeerId.None;
+
             if (entering)
             {
                 // Nothing visible to anchor when the avatar is hidden.
                 if (avatarMode != SteerableAvatarMode.HiddenAvatar)
                     CaptureAvatarAnchorTargets(player);
 
-                _driverPose.OnDriverEnter?.Invoke();
+                SharedEvent.Invoke(_driverPose.OnDriverEnter, sender: driver, cause: driver);
             }
             else
             {
                 ReleaseAvatarAnchor();
-                _driverPose.OnDriverExit?.Invoke();
+                SharedEvent.Invoke(_driverPose.OnDriverExit, sender: driver, cause: driver);
             }
         }
 

@@ -399,7 +399,7 @@ namespace U3D
             if (playerController != null)
                 playerController.SetClimbingState(false);
 
-            OnClimbEnd?.Invoke();
+            SharedEvent.InvokeLocal(OnClimbEnd);
         }
 
         void OnDisable()

@@ -94,7 +94,7 @@ namespace U3D
         private void OnExitReceived(PeerId sender, object[] args)
         {
             if (args.Length > 0 && (ushort)args[0] != _instanceIndex) return;
-            SharedEvent.Invoke(OnExitTrigger);
+            SharedEvent.Invoke(OnExitTrigger, cause: sender);
         }
 
         /// <summary>

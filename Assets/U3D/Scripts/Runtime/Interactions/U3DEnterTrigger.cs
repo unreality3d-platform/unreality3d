@@ -96,7 +96,7 @@ namespace U3D
         private void OnEnterReceived(PeerId sender, object[] args)
         {
             if (args.Length > 0 && (ushort)args[0] != _instanceIndex) return;
-            SharedEvent.Invoke(OnEnterTrigger);
+            SharedEvent.Invoke(OnEnterTrigger, cause: sender);
         }
 
         /// <summary>

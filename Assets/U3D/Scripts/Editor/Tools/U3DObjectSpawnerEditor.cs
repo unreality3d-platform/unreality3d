@@ -24,6 +24,8 @@ namespace U3D.Editor
             bool setUpPressed = false;
             bool setupDrawn = false;
 
+            DrawSharedIdWarning(spawner);
+
             serializedObject.Update();
 
             SerializedProperty property = serializedObject.GetIterator();
@@ -56,6 +58,45 @@ namespace U3D.Editor
                 SetUpPrefabs(spawner);
                 GUIUtility.ExitGUI();
             }
+        }
+
+        /// <summary>
+        /// Spawners on one object share its ID, and so do all the spawners inside a prefab
+        /// that is itself spawned. Asking one of them to spawn asks all of them.
+        /// </summary>
+        private static void DrawSharedIdWarning(U3DObjectSpawner spawner)
+        {
+            if (!spawner.networkedSpawn) return;
+
+            if (CountNetworked(spawner.GetComponents<U3DObjectSpawner>()) > 1)
+            {
+                EditorGUILayout.HelpBox(
+                    "This object has more than one Object Spawner. In multiplayer, calling Spawn on one makes all of them spawn. Move each spawner to its own object.",
+                    MessageType.Warning);
+                return;
+            }
+
+            GameObject root = spawner.transform.root.gameObject;
+            bool isPrefab = PrefabUtility.IsPartOfPrefabAsset(spawner)
+                         || UnityEditor.SceneManagement.PrefabStageUtility.GetPrefabStage(root) != null;
+            if (!isPrefab) return;
+
+            if (CountNetworked(root.GetComponentsInChildren<U3DObjectSpawner>(true)) > 1)
+            {
+                EditorGUILayout.HelpBox(
+                    "This prefab has more than one Object Spawner. If the prefab is spawned during play, calling Spawn on one makes all of them spawn, and Max Instances won't count correctly. Keep one spawner per spawned prefab.",
+                    MessageType.Warning);
+            }
+        }
+
+        private static int CountNetworked(U3DObjectSpawner[] spawners)
+        {
+            int count = 0;
+            for (int i = 0; i < spawners.Length; i++)
+            {
+                if (spawners[i].networkedSpawn) count++;
+            }
+            return count;
         }
 
         private bool DrawMultiplayerSetup(U3DObjectSpawner spawner)

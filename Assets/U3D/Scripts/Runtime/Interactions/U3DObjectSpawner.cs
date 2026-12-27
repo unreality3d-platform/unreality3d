@@ -58,6 +58,8 @@ namespace U3D
 
         private readonly List<U3DSpawnTracker> _instances = new List<U3DSpawnTracker>();
         private NetMessage _spawnRequest;
+        private int _heldForRoom;
+        private int _heldForMe;
 
         public int ActiveCount => _instances.Count;
 
@@ -66,17 +68,46 @@ namespace U3D
             _spawnRequest = RegisterMessage(NetKeys.SpawnerRequest, OnSpawnRequest);
             UpdateLabel();
 
+            if (Session != null)
+                Session.ReporterChanged += HandleReporterChanged;
+
             if (!spawnOnStart) return;
 
+            // Every machine runs this, including one that joins later.
             if (!networkedSpawn)
-                SpawnLocal();
+                SharedEvent.Run(SpawnLocal);
             else if (Session != null && Session.IsReporter)
                 PerformSpawn();
         }
 
+        protected override void OnNetDespawn()
+        {
+            _heldForRoom = 0;
+            _heldForMe = 0;
+
+            if (Session != null)
+                Session.ReporterChanged -= HandleReporterChanged;
+        }
+
+        /// <summary>
+        /// Creates one object for the whole room when every player's machine makes this call,
+        /// such as from an animation event or a timer that runs for everyone. An animation
+        /// event can only call this when the spawner is on the same object as the Animator.
+        ///
+        /// Use Spawn instead for anything one player does, like pressing a button.
+        /// </summary>
+        public void SpawnOnceForRoom()
+        {
+            if (SharedEvent.IsRunning)
+                Spawn();
+            else
+                SharedEvent.Run(Spawn);
+        }
+
         /// <summary>
         /// Creates one object. Safe to call from any player, from a button, a trigger,
-        /// or any other UnityEvent.
+        /// or any other UnityEvent. From a timer or animation that runs on every player's
+        /// machine, use SpawnOnceForRoom.
         /// </summary>
         public void Spawn()
         {
@@ -105,15 +136,43 @@ namespace U3D
                 return;
             }
 
-            // A shared event runs this on every machine, so only the reporter's call counts.
-            if (SharedEvent.IsRunning && !Session.IsReporter) return;
+            // The reporter has just left and the next one is chosen a moment from now.
+            // A request sent in between would reach nobody.
+            if (!SharedEvent.IsPresent(Session.Reporter))
+            {
+                if (SharedEvent.IsRunning) _heldForRoom++;
+                else _heldForMe++;
+                return;
+            }
+
+            // A shared event runs this on every machine, so only one machine's call counts.
+            if (!SharedEvent.ShouldSend) return;
 
             _spawnRequest.SendToReporter();
+        }
+
+        private void HandleReporterChanged(PeerId reporter)
+        {
+            int forRoom = _heldForRoom;
+            int forMe = _heldForMe;
+            _heldForRoom = 0;
+            _heldForMe = 0;
+
+            if (Session.IsReporter)
+            {
+                for (int i = 0; i < forRoom; i++) PerformSpawn();
+            }
+
+            for (int i = 0; i < forMe; i++) _spawnRequest.SendToReporter();
         }
 
         private void OnSpawnRequest(PeerId sender, object[] args)
         {
             if (Session == null || !Session.IsReporter) return;
+
+            // Reached when this spawner shares an ID with a networked one beside it.
+            if (!networkedSpawn) return;
+
             PerformSpawn();
         }
 
@@ -164,7 +223,13 @@ namespace U3D
 
             _instances.Add(tracker);
             UpdateLabel();
-            onSpawned?.Invoke(tracker.gameObject);
+
+            // A shared object arrives on every machine. A local one belongs to whatever
+            // asked for it, which is already the running call.
+            if (networkedSpawn)
+                SharedEvent.Invoke(onSpawned, tracker.gameObject);
+            else
+                onSpawned?.Invoke(tracker.gameObject);
         }
 
         internal void OnInstanceDestroyed(U3DSpawnTracker tracker, bool wasLocalOnly)
@@ -178,7 +243,7 @@ namespace U3D
 
             if (!networkedSpawn)
             {
-                SpawnLocal();
+                SharedEvent.Run(SpawnLocal, tracker.SpawnedBy);
                 return;
             }
 

@@ -145,7 +145,7 @@ namespace U3D
             if (_cooldownUntil <= 0f || Time.time < _cooldownUntil) return;
 
             _cooldownUntil = 0f;
-            if (!_exhausted) OnAvailableAgain?.Invoke();
+            if (!_exhausted) SharedEvent.Invoke(OnAvailableAgain);
         }
 
         private void Update()
@@ -336,7 +336,7 @@ namespace U3D
             }
 
             MarkCollected();
-            OnCollected?.Invoke();
+            SharedEvent.Invoke(OnCollected, cause: winner);
 
             bool iWon = winner == Session.LocalPeer;
 
@@ -356,7 +356,7 @@ namespace U3D
             if (inventory != null)
                 inventory.AddItem(prefabToCollect, quantity);
 
-            OnCollectedByMe?.Invoke(_pendingCollector);
+            SharedEvent.InvokeLocal(OnCollectedByMe, _pendingCollector);
             _pendingCollector = null;
         }
 
@@ -387,7 +387,7 @@ namespace U3D
             _exhausted = false;
             _cooldownUntil = 0f;
 
-            if (wasUnavailable) OnAvailableAgain?.Invoke();
+            if (wasUnavailable) SharedEvent.Invoke(OnAvailableAgain);
         }
 
         private U3DInventory FindInventory()
@@ -413,6 +413,7 @@ namespace U3D
         public void ResetCollectable()
         {
             if (!IsLive) return;
+            if (!SharedEvent.ShouldSend) return;
             _resetRequest.SendToReporter();
         }
 

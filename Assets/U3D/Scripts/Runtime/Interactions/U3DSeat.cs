@@ -244,8 +244,8 @@ namespace U3D
             _seatedHips = null;
             _standArmed = false;
 
-            OnStand?.Invoke();
-            OnVacated?.Invoke();
+            SharedEvent.InvokeLocal(OnStand);
+            SharedEvent.InvokeLocal(OnVacated);
         }
 
         // ==================== Hips anchoring ====================

@@ -49,7 +49,7 @@ namespace U3D
         /// </summary>
         protected override void OnNetDespawn()
         {
-            OnDestroyed?.Invoke();
+            SharedEvent.Invoke(OnDestroyed);
         }
 
         /// <summary>

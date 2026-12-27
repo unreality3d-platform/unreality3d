@@ -554,8 +554,14 @@ public class U3DAvatarManager : MonoBehaviour
             if (steerable.AvatarMode != U3D.SteerableAvatarMode.HiddenAvatar)
                 CaptureRemoteAnchorTargets(steerable.AvatarMode);
 
-            _remoteDriverPose.OnDriverEnter?.Invoke();
+            U3D.SharedEvent.Invoke(_remoteDriverPose.OnDriverEnter, sender: RemoteDriver(), cause: RemoteDriver());
         }
+    }
+
+    private U3D.Net.PeerId RemoteDriver()
+    {
+        U3D.Net.NetEntity entity = GetComponent<U3D.Net.NetEntity>();
+        return entity != null ? entity.Owner : U3D.Net.PeerId.None;
     }
 
     /// <summary>
@@ -614,7 +620,7 @@ public class U3DAvatarManager : MonoBehaviour
     private void TearDownRemoteSteerable()
     {
         if (_remoteDriverPose != null)
-            _remoteDriverPose.OnDriverExit?.Invoke();
+            U3D.SharedEvent.Invoke(_remoteDriverPose.OnDriverExit, sender: RemoteDriver(), cause: RemoteDriver());
 
         if (_remoteAnchorActive && avatarInstance != null)
             avatarInstance.transform.localPosition = _remoteAvatarOriginalLocalPos;

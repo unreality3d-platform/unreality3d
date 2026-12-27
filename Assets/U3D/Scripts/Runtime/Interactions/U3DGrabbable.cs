@@ -361,7 +361,7 @@ namespace U3D
 
             if (state != NetRigidbody.MotionState.Resting || !wasMoving) return;
 
-            OnSleep?.Invoke();
+            SharedEvent.Invoke(OnSleep);
         }
 
         // Grab
@@ -540,8 +540,8 @@ namespace U3D
 
             if (previousHolder == holder) return;
 
-            OnGrabbed?.Invoke();
-            if (mine) OnGrabbedByMe?.Invoke();
+            SharedEvent.Invoke(OnGrabbed, cause: holder);
+            if (mine) SharedEvent.InvokeLocal(OnGrabbedByMe);
         }
 
         /// <summary>
@@ -693,11 +693,11 @@ namespace U3D
 
             if (_currentlyGrabbed == this) _currentlyGrabbed = null;
 
-            OnReleased?.Invoke();
+            SharedEvent.Invoke(OnReleased, cause: _releasedFrom);
 
             if (wasMine)
             {
-                OnReleasedByMe?.Invoke();
+                SharedEvent.InvokeLocal(OnReleasedByMe);
                 AnnounceThrowIfPending();
             }
         }
@@ -732,9 +732,9 @@ namespace U3D
             if (fromHand && Session != null && sender != Session.LocalPeer)
                 TriggerPeerAnimation(sender, "ThrowTrigger");
 
-            OnThrown?.Invoke();
+            SharedEvent.Invoke(OnThrown, cause: sender);
 
-            if (Session != null && sender == Session.LocalPeer) OnThrownByMe?.Invoke();
+            if (Session != null && sender == Session.LocalPeer) SharedEvent.InvokeLocal(OnThrownByMe);
         }
 
         /// <summary>
@@ -806,7 +806,7 @@ namespace U3D
             if (collision.relativeVelocity.magnitude <= 2f) return;
             if (requireTag && !collision.gameObject.CompareTag(requiredTag)) return;
 
-            OnImpact?.Invoke();
+            InvokeImpact();
         }
 
         private void OnTriggerEnter(Collider other)
@@ -816,7 +816,17 @@ namespace U3D
             if (!other.CompareTag(requiredTag)) return;
             if (_motion.State != NetRigidbody.MotionState.Free) return;
 
-            OnImpact?.Invoke();
+            InvokeImpact();
+        }
+
+        /// <summary>
+        /// Each machine works out hits on its own copy, and one of them can miss a hit the
+        /// others see. The owner's copy is the one the object really follows, so theirs is
+        /// the one that counts for the room.
+        /// </summary>
+        private void InvokeImpact()
+        {
+            SharedEvent.Invoke(OnImpact, sender: Entity != null ? Entity.Owner : PeerId.None);
         }
 
         // World bounds

@@ -181,7 +181,7 @@ namespace U3D
             if (state != NetRigidbody.MotionState.Resting || !wasMoving) return;
 
             ShowLabel();
-            OnSleep?.Invoke();
+            SharedEvent.Invoke(OnSleep);
         }
 
         private void ShowLabel()
@@ -336,9 +336,9 @@ namespace U3D
                 _labelHidden = true;
             }
 
-            OnKicked?.Invoke();
+            SharedEvent.Invoke(OnKicked, cause: sender);
 
-            if (Session != null && sender == Session.LocalPeer) OnKickedByMe?.Invoke();
+            if (Session != null && sender == Session.LocalPeer) SharedEvent.InvokeLocal(OnKickedByMe);
         }
 
         /// <summary>
@@ -455,7 +455,8 @@ namespace U3D
             if (_motion.State != NetRigidbody.MotionState.Free) return;
             if (collision.relativeVelocity.magnitude <= 1.5f) return;
 
-            OnImpact?.Invoke();
+            // Each machine works out hits on its own copy. The owner's is the one that counts.
+            SharedEvent.Invoke(OnImpact, sender: Entity != null ? Entity.Owner : PeerId.None);
         }
 
         // IU3DInteractable

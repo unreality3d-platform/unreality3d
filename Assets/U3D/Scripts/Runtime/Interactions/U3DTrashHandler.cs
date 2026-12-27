@@ -122,18 +122,21 @@ namespace U3D
         /// </summary>
         private void HandleDestroy(GameObject obj)
         {
+            // Read first, because removing or resetting the object changes who owns it.
+            PeerId owner = OwnerOf(obj);
+
             U3DDestroyable destroyable = obj.GetComponent<U3DDestroyable>();
             if (destroyable != null)
             {
                 destroyable.RequestDestroy();
-                OnObjectDestroyed?.Invoke();
+                SharedEvent.Invoke(OnObjectDestroyed, sender: owner);
                 return;
             }
 
             if (obj.GetComponent<NetEntity>() != null) return;
 
             Destroy(obj);
-            OnObjectDestroyed?.Invoke();
+            SharedEvent.Invoke(OnObjectDestroyed, sender: owner);
         }
 
         /// <summary>
@@ -148,6 +151,7 @@ namespace U3D
         /// </summary>
         private void HandleRespawn(GameObject obj, Rigidbody rb)
         {
+            PeerId owner = OwnerOf(obj);
             NetRigidbody motion = obj.GetComponent<NetRigidbody>();
 
             if (motion != null)
@@ -160,7 +164,7 @@ namespace U3D
 
                 if (!motion.ResetToAuthored()) return;
 
-                OnObjectRespawned?.Invoke();
+                SharedEvent.Invoke(OnObjectRespawned, sender: owner);
                 return;
             }
 
@@ -182,7 +186,17 @@ namespace U3D
             obj.transform.rotation = original.rotation;
             rb.isKinematic = false;
 
-            OnObjectRespawned?.Invoke();
+            SharedEvent.Invoke(OnObjectRespawned, sender: owner);
+        }
+
+        /// <summary>
+        /// Whose copy of this object decides that it reached the zone. Each machine runs the
+        /// zone against its own copy, and the owner's is the one the object really follows.
+        /// </summary>
+        private static PeerId OwnerOf(GameObject obj)
+        {
+            NetEntity entity = obj.GetComponent<NetEntity>();
+            return entity != null && entity.IsLive ? entity.Owner : PeerId.None;
         }
 
         private void RespawnPlayer(U3DPlayerController player)

@@ -228,7 +228,7 @@ namespace U3D
             if (state != NetRigidbody.MotionState.Resting || !wasMoving) return;
 
             ShowLabel();
-            OnSleep?.Invoke();
+            SharedEvent.Invoke(OnSleep);
         }
 
         // Movement
@@ -516,7 +516,7 @@ namespace U3D
         private void HandleDriveBegan(NetRigidbody motion, PeerId driver)
         {
             HideLabel();
-            OnMoveStart?.Invoke();
+            SharedEvent.Invoke(OnMoveStart, cause: driver);
         }
 
         /// <summary>
@@ -533,7 +533,7 @@ namespace U3D
                 SetAnimationState(false, false);
             }
 
-            OnMoveEnd?.Invoke();
+            SharedEvent.Invoke(OnMoveEnd);
         }
 
         private void SetAnimationState(bool pushing, bool pulling)
@@ -688,7 +688,8 @@ namespace U3D
             if (state != NetRigidbody.MotionState.Free && state != NetRigidbody.MotionState.Driven) return;
             if (collision.relativeVelocity.magnitude <= 1.5f) return;
 
-            OnImpact?.Invoke();
+            // Each machine works out hits on its own copy. The owner's is the one that counts.
+            SharedEvent.Invoke(OnImpact, sender: Entity != null ? Entity.Owner : PeerId.None);
         }
 
         /// <summary>

@@ -168,7 +168,9 @@ namespace U3D
 
             if (IsLive && _interactMessage != null)
             {
-                _interactMessage.SendToAll();
+                // Set off by an event every machine runs, each of them gets this far, and
+                // one message is enough for the room.
+                if (SharedEvent.ShouldSendAsCause) _interactMessage.SendToAll();
             }
             else
             {
@@ -184,7 +186,7 @@ namespace U3D
         /// </summary>
         private void OnInteractReceived(PeerId sender, object[] args)
         {
-            SharedEvent.Invoke(OnInteractTriggered);
+            SharedEvent.Invoke(OnInteractTriggered, cause: sender);
         }
 
         public void OnInteract()
