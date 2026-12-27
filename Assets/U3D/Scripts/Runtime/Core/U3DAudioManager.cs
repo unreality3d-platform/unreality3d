@@ -30,23 +30,50 @@ public class U3DAudioManager : MonoBehaviour
     [SerializeField] private AudioSource[] voiceAudioSources;
     [SerializeField] private bool useWebGLFallback = true;
 
-    private bool isWebGL;
-    private Coroutine[] saveCoroutines = new Coroutine[5];
+    private Coroutine saveCoroutine;
+    private bool hasUnsavedChanges;
+
+    private bool UsesFallback => useWebGLFallback && Application.platform == RuntimePlatform.WebGLPlayer;
+
+    /// <summary>
+    /// Applies the player's saved volumes to the mixer. Works while this GameObject is inactive,
+    /// so U3DSettingsUI can call it at scene start, before the settings panel has been opened.
+    /// Call it from Start or later: the mixer discards values set in Awake or OnEnable.
+    /// </summary>
+    public void ApplySavedVolumes()
+    {
+        if (mixer == null) return;
+
+        ApplySavedVolume(masterParam, 0);
+        ApplySavedVolume(ambientParam, 1);
+        ApplySavedVolume(effectsParam, 2);
+        ApplySavedVolume(musicParam, 3);
+        ApplySavedVolume(voiceParam, 4);
+    }
+
+    private void ApplySavedVolume(string parameter, int index)
+    {
+        if (!PlayerPrefs.HasKey(parameter)) return;
+        ApplyVolume(PlayerPrefs.GetFloat(parameter), parameter, index);
+    }
 
     private void Start()
     {
-        isWebGL = Application.platform == RuntimePlatform.WebGLPlayer;
-
         SetupSlider(mainSlider, masterParam, 0);
         SetupSlider(ambientSlider, ambientParam, 1);
         SetupSlider(effectsSlider, effectsParam, 2);
         SetupSlider(musicSlider, musicParam, 3);
         SetupSlider(voiceSlider, voiceParam, 4);
 
-        if (isWebGL && useWebGLFallback)
+        if (UsesFallback)
         {
             AutoFindAudioSources();
         }
+    }
+
+    private void OnDisable()
+    {
+        SaveNow();
     }
 
     private void SetupSlider(Slider slider, string parameter, int index)
@@ -74,11 +101,20 @@ public class U3DAudioManager : MonoBehaviour
     {
         ApplyVolume(value, parameter, index);
 
-        if (saveCoroutines[index] != null)
+        PlayerPrefs.SetFloat(parameter, value);
+        hasUnsavedChanges = true;
+
+        if (!isActiveAndEnabled)
         {
-            StopCoroutine(saveCoroutines[index]);
+            SaveNow();
+            return;
         }
-        saveCoroutines[index] = StartCoroutine(DelayedSave(value, parameter));
+
+        if (saveCoroutine != null)
+        {
+            StopCoroutine(saveCoroutine);
+        }
+        saveCoroutine = StartCoroutine(DelayedSave());
     }
 
     private void ApplyVolume(float sliderValue, string parameter, int audioIndex)
@@ -88,7 +124,7 @@ public class U3DAudioManager : MonoBehaviour
 
         mixer.SetFloat(parameter, decibelValue);
 
-        if (isWebGL && useWebGLFallback)
+        if (UsesFallback)
         {
             AudioSource[] sources = GetAudioSourcesForIndex(audioIndex);
             foreach (var source in sources)
@@ -122,10 +158,23 @@ public class U3DAudioManager : MonoBehaviour
         }
     }
 
-    private IEnumerator DelayedSave(float value, string parameter)
+    private IEnumerator DelayedSave()
     {
-        yield return new WaitForSeconds(0.5f);
-        PlayerPrefs.SetFloat(parameter, value);
+        yield return new WaitForSecondsRealtime(0.5f);
+        saveCoroutine = null;
+        SaveNow();
+    }
+
+    private void SaveNow()
+    {
+        if (saveCoroutine != null)
+        {
+            StopCoroutine(saveCoroutine);
+            saveCoroutine = null;
+        }
+
+        if (!hasUnsavedChanges) return;
+        hasUnsavedChanges = false;
         PlayerPrefs.Save();
     }
 
@@ -136,10 +185,5 @@ public class U3DAudioManager : MonoBehaviour
         if (effectsSlider != null) effectsSlider.onValueChanged.RemoveAllListeners();
         if (musicSlider != null) musicSlider.onValueChanged.RemoveAllListeners();
         if (voiceSlider != null) voiceSlider.onValueChanged.RemoveAllListeners();
-
-        foreach (var coroutine in saveCoroutines)
-        {
-            if (coroutine != null) StopCoroutine(coroutine);
-        }
     }
 }

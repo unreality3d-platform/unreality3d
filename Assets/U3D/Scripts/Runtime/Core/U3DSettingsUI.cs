@@ -120,6 +120,13 @@ namespace U3D.UI
             }
         }
 
+        void Start()
+        {
+            U3DAudioManager audioManager = GetComponentInChildren<U3DAudioManager>(true);
+            if (audioManager != null)
+                audioManager.ApplySavedVolumes();
+        }
+
         void OnEnable()
         {
             U3DSimpleTouchZones.TouchHintsVisibilityChanged += Refresh;
