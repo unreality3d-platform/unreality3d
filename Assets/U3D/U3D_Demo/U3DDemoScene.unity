@@ -22556,6 +22556,11 @@ PrefabInstance:
       propertyPath: m_AnchoredPosition.y
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 1314293387808297318, guid: c2404bc9376b44b4ea03e20a05330d1c, type: 3}
+      propertyPath: message
+      value: Demo scene showing one-click functionality you can achieve with the
+        in-editor Unreality3D Creator Dashboard.
+      objectReference: {fileID: 0}
     - target: {fileID: 5599286206697815644, guid: c2404bc9376b44b4ea03e20a05330d1c, type: 3}
       propertyPath: m_AnchorMax.y
       value: 0
