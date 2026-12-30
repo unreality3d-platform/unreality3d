@@ -66,7 +66,8 @@ namespace U3D
 
         private void Awake()
         {
-            if (instance == null)
+            // Instance may already have found this manager before its Awake ran
+            if (instance == null || instance == this)
             {
                 instance = this;
                 audioSource = GetComponent<AudioSource>();
@@ -77,7 +78,7 @@ namespace U3D
                 if (autoDiscoverQuests)
                     DiscoverQuests();
             }
-            else if (instance != this)
+            else
             {
                 Debug.LogWarning("Multiple QuestManagers found. Destroying duplicate on: " + gameObject.name);
                 Destroy(gameObject);
@@ -98,10 +99,9 @@ namespace U3D
             foreach (U3DQuest quest in allQuests)
             {
                 if (!availableQuests.Contains(quest))
-                {
                     availableQuests.Add(quest);
-                    quest.Initialize(this);
-                }
+
+                quest.Initialize(this);
             }
         }
 
@@ -110,16 +110,32 @@ namespace U3D
         /// </summary>
         public void StartQuest(U3DQuest quest)
         {
-            if (quest == null || activeQuests.Contains(quest))
+            if (quest == null || !quest.CanStart)
                 return;
 
-            activeQuests.Add(quest);
+            if (quest.IsActive && activeQuests.Contains(quest))
+                return;
+
+            // Covers quests that were inactive when the scene loaded
+            if (!availableQuests.Contains(quest))
+                availableQuests.Add(quest);
+
+            quest.Initialize(this);
+            quest.StartedThroughManager = true;
+
+            if (!activeQuests.Contains(quest))
+                activeQuests.Add(quest);
+
             quest.StartQuest();
 
             PlaySound(questStartSound);
             OnQuestStarted?.Invoke(quest);
 
-            CreateQuestUI(quest);
+            if (activeQuests.Contains(quest))
+            {
+                CreateQuestUI(quest);
+                UpdateQuestUI(quest);
+            }
         }
 
         /// <summary>
@@ -127,7 +143,15 @@ namespace U3D
         /// </summary>
         public void StartQuest(string questName)
         {
-            U3DQuest quest = availableQuests.Find(q => q.questTitle == questName);
+            U3DQuest quest = availableQuests.Find(q => q != null && q.questTitle == questName);
+
+            // Look again for quests that were inactive when the scene loaded
+            if (quest == null && autoDiscoverQuests)
+            {
+                DiscoverQuests();
+                quest = availableQuests.Find(q => q != null && q.questTitle == questName);
+            }
+
             if (quest != null)
                 StartQuest(quest);
             else
@@ -142,13 +166,58 @@ namespace U3D
             if (quest == null || !activeQuests.Contains(quest))
                 return;
 
-            activeQuests.Remove(quest);
-            quest.CompleteQuest();
+            // An active quest releases itself from this manager and announces its own completion
+            if (quest.IsActive)
+            {
+                quest.CompleteQuest();
+                return;
+            }
 
-            PlaySound(questCompleteSound);
-            OnQuestCompleted?.Invoke(quest);
+            if (ReleaseQuest(quest))
+                AnnounceQuestCompleted(quest);
+        }
+
+        /// <summary>
+        /// Remove a quest from the active list and the quest log
+        /// </summary>
+        internal bool ReleaseQuest(U3DQuest quest)
+        {
+            if (activeQuests.RemoveAll(q => q == quest) == 0)
+                return false;
 
             RemoveQuestUI(quest);
+            return true;
+        }
+
+        /// <summary>
+        /// Play the completion sound and raise the manager's completion event
+        /// </summary>
+        internal void AnnounceQuestCompleted(U3DQuest quest)
+        {
+            PlaySound(questCompleteSound);
+            OnQuestCompleted?.Invoke(quest);
+        }
+
+        /// <summary>
+        /// Called by a quest when one of its objectives is completed
+        /// </summary>
+        internal void HandleObjectiveCompleted(U3DQuest quest, U3DQuestObjective objective)
+        {
+            PlayObjectiveCompleteSound(objective);
+
+            if (activeQuests.Contains(quest))
+                UpdateQuestUI(quest);
+        }
+
+        /// <summary>
+        /// Play the objective sound once per completion, however many times it is reported
+        /// </summary>
+        private void PlayObjectiveCompleteSound(U3DQuestObjective objective)
+        {
+            if (objective.CompletionSoundPlayed) return;
+
+            objective.CompletionSoundPlayed = true;
+            PlaySound(objectiveCompleteSound);
         }
 
         /// <summary>
@@ -157,7 +226,7 @@ namespace U3D
         public void OnObjectiveProgress(U3DQuestObjective objective)
         {
             if (objective.IsCompleted)
-                PlaySound(objectiveCompleteSound);
+                PlayObjectiveCompleteSound(objective);
 
             OnObjectiveUpdated?.Invoke(objective);
 

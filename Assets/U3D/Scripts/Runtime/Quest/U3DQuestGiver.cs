@@ -109,6 +109,8 @@ namespace U3D
         public UnityEvent OnPlayerExitRangeEvent;
 
         private Transform playerTransform;
+        private float nextPlayerSearchTime;
+        private const float PlayerSearchInterval = 0.25f;
         private bool playerInRange = false;
         private bool questGiven = false;
         private List<TextMeshProUGUI> choiceDisplays = new List<TextMeshProUGUI>();
@@ -142,12 +144,27 @@ namespace U3D
 
         private void Start()
         {
-            playerTransform = FindFirstObjectByType<U3DPlayerController>()?.transform;
+            FindPlayer();
             UpdateVisualState();
+        }
+
+        // The player spawns after the scene loads, so Update calls this until one is found
+        private void FindPlayer()
+        {
+            if (Time.unscaledTime < nextPlayerSearchTime) return;
+
+            nextPlayerSearchTime = Time.unscaledTime + PlayerSearchInterval;
+
+            U3DPlayerController player = U3DPlayerController.FindLocalPlayer();
+            if (player != null)
+                playerTransform = player.transform;
         }
 
         private void Update()
         {
+            if (playerTransform == null)
+                FindPlayer();
+
             if (playerTransform != null && interactionRange > 0)
             {
                 float distance = Vector3.Distance(transform.position, playerTransform.position);
@@ -157,12 +174,11 @@ namespace U3D
                 {
                     playerInRange = nowInRange;
 
-                    // Your working proximity detection
-                    if (dialogCanvas == null && playerInRange && CanGiveQuest())
-                        CreateDefaultDialogUI();
-
-                    if (dialogCanvas != null)
-                        dialogCanvas.gameObject.SetActive(playerInRange && CanGiveQuest());
+                    // Refresh the text and choices on every visit, not only the first
+                    if (playerInRange && CanGiveQuest())
+                        StartInteraction();
+                    else
+                        CloseDialog();
 
                     if (playerInRange)
                     {
@@ -189,10 +205,20 @@ namespace U3D
         private void UpdateVisualState()
         {
             if (questAvailableIndicator != null)
-                questAvailableIndicator.SetActive(!questGiven && questToGive != null && !questToGive.IsActive && !questToGive.IsCompleted);
+                questAvailableIndicator.SetActive(CanOfferQuest() && (!questGiven || questToGive.IsCompleted));
 
             if (questCompletedIndicator != null)
-                questCompletedIndicator.SetActive(questToGive != null && questToGive.IsCompleted);
+                questCompletedIndicator.SetActive(questToGive != null && questToGive.IsCompleted && !CanOfferQuest());
+        }
+
+        /// <summary>
+        /// True when the player can accept the quest now, including a finished quest that may be repeated
+        /// </summary>
+        private bool CanOfferQuest()
+        {
+            if (questToGive == null || questToGive.IsActive) return false;
+
+            return !questToGive.IsCompleted || allowRepeatQuests;
         }
 
         private void HandleInput()
@@ -239,12 +265,12 @@ namespace U3D
 
         private string GetAppropriateDialogText()
         {
-            if (questToGive.IsCompleted)
-                return questCompletedText;
-            else if (questToGive.IsActive)
-                return questActiveText;
-            else
+            if (CanOfferQuest())
                 return questOfferText;
+            else if (questToGive.IsCompleted)
+                return questCompletedText;
+            else
+                return questActiveText;
         }
 
         private void ShowDialog(string dialogText)
@@ -291,7 +317,7 @@ namespace U3D
         {
             List<U3DInteractionChoice> available = new List<U3DInteractionChoice>();
 
-            if (questToGive.IsCompleted || questToGive.IsActive)
+            if (!CanOfferQuest())
             {
                 KeyCode interactKey = U3DKeyManager.GetPlayerInteractionKey();
                 available.Add(new U3DInteractionChoice(interactKey, "Close", "close"));
@@ -344,8 +370,12 @@ namespace U3D
         // Quest acceptance to properly connect with QuestManager
         private void AcceptQuest()
         {
-            if (questToGive != null && !questToGive.IsActive && !questToGive.IsCompleted)
+            if (CanOfferQuest())
             {
+                // Allow Repeat Quests on the giver is enough, without Is Repeatable on the quest
+                if (questToGive.IsCompleted)
+                    questToGive.ResetQuest();
+
                 // CRITICAL: Use QuestManager.StartQuest() to ensure UI creation
                 U3DQuestManager questManager = U3DQuestManager.Instance;
                 if (questManager != null)

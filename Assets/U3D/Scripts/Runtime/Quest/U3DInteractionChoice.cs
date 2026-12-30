@@ -56,6 +56,20 @@ namespace U3D
                     return UnityEngine.InputSystem.Keyboard.current.qKey.wasPressedThisFrame;
                 case KeyCode.R:
                     return UnityEngine.InputSystem.Keyboard.current.rKey.wasPressedThisFrame;
+                case KeyCode.T:
+                    return UnityEngine.InputSystem.Keyboard.current.tKey.wasPressedThisFrame;
+                case KeyCode.G:
+                    return UnityEngine.InputSystem.Keyboard.current.gKey.wasPressedThisFrame;
+                case KeyCode.V:
+                    return UnityEngine.InputSystem.Keyboard.current.vKey.wasPressedThisFrame;
+                case KeyCode.B:
+                    return UnityEngine.InputSystem.Keyboard.current.bKey.wasPressedThisFrame;
+                case KeyCode.N:
+                    return UnityEngine.InputSystem.Keyboard.current.nKey.wasPressedThisFrame;
+                case KeyCode.Z:
+                    return UnityEngine.InputSystem.Keyboard.current.zKey.wasPressedThisFrame;
+                case KeyCode.C:
+                    return UnityEngine.InputSystem.Keyboard.current.cKey.wasPressedThisFrame;
                 case KeyCode.Alpha1:
                     return UnityEngine.InputSystem.Keyboard.current.digit1Key.wasPressedThisFrame;
                 case KeyCode.Alpha2:

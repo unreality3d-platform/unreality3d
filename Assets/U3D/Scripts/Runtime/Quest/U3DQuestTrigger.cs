@@ -36,6 +36,8 @@ namespace U3D
         private bool hasTriggered = false;
         private AudioSource audioSource;
         private Collider triggerCollider;
+        private U3DQuestObjective watchedObjective;
+        private bool waitingForExit = false;
 
         private void Awake()
         {
@@ -61,14 +63,74 @@ namespace U3D
             // Progress the quest objective
             if (targetObjective != null && targetObjective.IsActive)
             {
-                targetObjective.ProgressObjective(progressAmount);
-                OnTriggerActivated();
-
-                if (triggerOnce)
-                    hasTriggered = true;
+                ProgressTargetObjective(true);
 
                 Debug.Log($"Quest trigger activated: {gameObject.name}");
             }
+        }
+
+        /// <summary>
+        /// Progress the objective, then stay used until the objective is reset
+        /// </summary>
+        private void ProgressTargetObjective(bool touched)
+        {
+            U3DQuestObjective objective = targetObjective;
+            int runNumber = objective.RunNumber;
+
+            objective.ProgressObjective(progressAmount);
+            OnTriggerActivated();
+
+            if (triggerOnce)
+                hasTriggered = true;
+
+            // This step may have completed the quest and restarted it already
+            if (objective.RunNumber != runNumber)
+            {
+                ResetTrigger();
+
+                // Whoever is standing here has to leave before it counts again
+                if (triggerOnce && touched)
+                {
+                    hasTriggered = true;
+                    waitingForExit = true;
+                }
+            }
+            else
+            {
+                WatchForReset(objective);
+            }
+        }
+
+        private void OnTriggerExit(Collider other)
+        {
+            if (!waitingForExit) return;
+
+            if (!string.IsNullOrEmpty(requiredTag) && !other.CompareTag(requiredTag)) return;
+
+            waitingForExit = false;
+            hasTriggered = false;
+        }
+
+        private void WatchForReset(U3DQuestObjective objective)
+        {
+            if (watchedObjective == objective) return;
+
+            StopWatchingForReset();
+            watchedObjective = objective;
+            watchedObjective.WasReset += ResetTrigger;
+        }
+
+        private void StopWatchingForReset()
+        {
+            if (watchedObjective is null) return;
+
+            watchedObjective.WasReset -= ResetTrigger;
+            watchedObjective = null;
+        }
+
+        private void OnDestroy()
+        {
+            StopWatchingForReset();
         }
 
         /// <summary>
@@ -109,13 +171,7 @@ namespace U3D
             if (hasTriggered && triggerOnce) return;
 
             if (targetObjective != null && targetObjective.IsActive)
-            {
-                targetObjective.ProgressObjective(progressAmount);
-                OnTriggerActivated();
-
-                if (triggerOnce)
-                    hasTriggered = true;
-            }
+                ProgressTargetObjective(false);
         }
 
         /// <summary>
@@ -123,6 +179,8 @@ namespace U3D
         /// </summary>
         public void ResetTrigger()
         {
+            StopWatchingForReset();
+            waitingForExit = false;
             hasTriggered = false;
             triggerCollider.enabled = true;
 

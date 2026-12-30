@@ -50,15 +50,29 @@ namespace U3D
         private bool isActive = false;
         private bool isCompleted = false;
         private bool hasAttemptedAutoStart = false; // Prevent double auto-start
+        private readonly List<U3DQuestObjective> subscribedObjectives = new List<U3DQuestObjective>();
 
         public bool IsActive => isActive;
         public bool IsCompleted => isCompleted;
         public float Progress => CalculateProgress();
 
+        internal bool CanStart => isActive || !isCompleted || isRepeatable;
+        internal bool StartedThroughManager { get; set; }
+
         private void Awake()
         {
             // Auto-discover objectives in children
             RefreshObjectives();
+
+            // A quest can be started while its GameObject is still inactive, before this runs
+            if (isActive)
+            {
+                foreach (U3DQuestObjective objective in objectives)
+                {
+                    if (!objective.IsActive && !objective.IsCompleted)
+                        objective.SetActive(true);
+                }
+            }
         }
 
         private void Start()
@@ -90,15 +104,26 @@ namespace U3D
         }
 
         /// <summary>
-        /// Initialize this quest with a quest manager
+        /// Initialize this quest with a quest manager. Safe to call more than once.
         /// </summary>
         public void Initialize(U3DQuestManager manager)
         {
             questManager = manager;
+            SubscribeToObjectives();
+        }
 
-            // Set up objective event listeners
+        /// <summary>
+        /// Listen to every objective in the list exactly once, and drop deleted ones
+        /// </summary>
+        private void SubscribeToObjectives()
+        {
+            objectives.RemoveAll(objective => objective == null);
+
             foreach (U3DQuestObjective objective in objectives)
             {
+                if (subscribedObjectives.Contains(objective)) continue;
+
+                subscribedObjectives.Add(objective);
                 objective.OnObjectiveCompleted.AddListener(OnObjectiveCompleted);
                 objective.OnObjectiveProgress.AddListener(OnObjectiveProgress);
             }
@@ -108,9 +133,11 @@ namespace U3D
         /// Start this quest
         /// </summary>
         public void StartQuest()
-        {           
+        {
             if (isActive || (isCompleted && !isRepeatable))
                 return;
+
+            Initialize(questManager != null ? questManager : U3DQuestManager.Instance);
 
             isActive = true;
             isCompleted = false;
@@ -126,9 +153,9 @@ namespace U3D
             OnQuestStarted?.Invoke();
             OnProgressChanged?.Invoke(Progress);
 
-            // Register with quest manager if available
-            if (questManager == null)
-                questManager = U3DQuestManager.Instance;
+            // A quest that was in the quest log goes back into it when it restarts
+            if (isActive && StartedThroughManager && questManager != null)
+                questManager.StartQuest(this);
         }
 
         /// <summary>
@@ -149,8 +176,15 @@ namespace U3D
             }
 
             UpdateVisualIndicators();
+
+            // Leave the manager's active list first, so a reward can restart this quest
+            bool wasInQuestLog = questManager != null && questManager.ReleaseQuest(this);
+
             OnQuestCompleted?.Invoke();
             OnProgressChanged?.Invoke(1.0f);
+
+            if (wasInQuestLog)
+                questManager.AnnounceQuestCompleted(this);
         }
 
         /// <summary>
@@ -207,6 +241,9 @@ namespace U3D
         {
             OnProgressChanged?.Invoke(Progress);
 
+            if (questManager != null)
+                questManager.HandleObjectiveCompleted(this, objective);
+
             if (AllObjectivesCompleted())
             {
                 CompleteQuest();
@@ -245,6 +282,9 @@ namespace U3D
             objectives.Clear();
             U3DQuestObjective[] childObjectives = GetComponentsInChildren<U3DQuestObjective>();
             objectives.AddRange(childObjectives);
+
+            if (Application.isPlaying)
+                SubscribeToObjectives();
         }
 
         /// <summary>

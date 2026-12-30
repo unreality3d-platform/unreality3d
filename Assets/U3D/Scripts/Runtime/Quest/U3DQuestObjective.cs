@@ -54,11 +54,17 @@ namespace U3D
         private bool isActive = false;
         private bool isCompleted = false;
         private Transform playerTransform;
+        private float nextPlayerSearchTime;
+        private const float PlayerSearchInterval = 0.25f;
 
         public bool IsActive => isActive;
         public bool IsCompleted => isCompleted;
         public float Progress => targetCount > 0 ? (float)currentCount / targetCount : 0f;
         public string ProgressText => $"{currentCount}/{targetCount}";
+
+        internal event System.Action WasReset;
+        internal int RunNumber { get; private set; }
+        internal bool CompletionSoundPlayed { get; set; }
 
         public enum ObjectiveType
         {
@@ -93,6 +99,10 @@ namespace U3D
         {
             if (!isActive) return;
 
+            // The player spawns after the scene loads, so look until one is found
+            if (objectiveType == ObjectiveType.Location && playerTransform == null)
+                FindPlayer();
+
             // Check location objectives
             if (objectiveType == ObjectiveType.Location && playerTransform != null && targetLocation != null)
             {
@@ -102,6 +112,20 @@ namespace U3D
                     ProgressObjective();
                 }
             }
+        }
+
+        /// <summary>
+        /// Look for this visitor's own player
+        /// </summary>
+        private void FindPlayer()
+        {
+            if (Time.unscaledTime < nextPlayerSearchTime) return;
+
+            nextPlayerSearchTime = Time.unscaledTime + PlayerSearchInterval;
+
+            U3DPlayerController player = U3DPlayerController.FindLocalPlayer();
+            if (player != null)
+                playerTransform = player.transform;
         }
 
         /// <summary>
@@ -181,7 +205,10 @@ namespace U3D
         {
             isCompleted = false;
             currentCount = 0;
+            CompletionSoundPlayed = false;
+            RunNumber++;
             UpdateVisualIndicators();
+            WasReset?.Invoke();
         }
 
         /// <summary>
