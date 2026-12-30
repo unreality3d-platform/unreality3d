@@ -61,6 +61,7 @@ namespace U3D
         public bool IsCompleted => isCompleted;
         public float Progress => targetCount > 0 ? (float)currentCount / targetCount : 0f;
         public string ProgressText => $"{currentCount}/{targetCount}";
+        internal int TargetCount => targetCount;
 
         internal event System.Action WasReset;
         internal int RunNumber { get; private set; }

@@ -81,6 +81,12 @@ namespace U3D.Editor
             }
         }
 
+        [MenuItem("GameObject/U3D/Quest System/U3D Quest Board", false, QUEST_PRIORITY + 4)]
+        public static void CreateQuestBoard()
+        {
+            U3DQuestSystemTools.CreateQuestBoard();
+        }
+
         // ========================================
         // UTILITY METHODS
         // ========================================

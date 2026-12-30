@@ -56,6 +56,7 @@ namespace U3D
         public bool IsCompleted => isCompleted;
         public float Progress => CalculateProgress();
 
+        internal IReadOnlyList<U3DQuestObjective> Objectives => objectives;
         internal bool CanStart => isActive || !isCompleted || isRepeatable;
         internal bool StartedThroughManager { get; set; }
 

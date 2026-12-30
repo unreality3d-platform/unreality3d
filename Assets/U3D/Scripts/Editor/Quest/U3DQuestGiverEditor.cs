@@ -80,6 +80,7 @@ namespace U3D.Editor
                 "giverNameText",
                 "questDescriptionText",
                 "choicesParent",
+                "choiceTemplate",
                 "dialogPositionTransform",
                 "OnChoiceSelected",
                 "OnPlayerEnterRangeEvent",
@@ -137,7 +138,7 @@ namespace U3D.Editor
                 EditorGUI.indentLevel++;
                 SerializedProperty acceptLabel = acceptChoice.FindPropertyRelative("choiceLabel");
                 SerializedProperty acceptKey = acceptChoice.FindPropertyRelative("choiceKey");
-                SerializedProperty declineLabel = declineChoice.FindPropertyRelative("declineLabel");
+                SerializedProperty declineLabel = declineChoice.FindPropertyRelative("choiceLabel");
                 SerializedProperty declineKey = declineChoice.FindPropertyRelative("choiceKey");
 
                 EditorGUILayout.LabelField("Accept Choice", EditorStyles.boldLabel);
@@ -176,6 +177,21 @@ namespace U3D.Editor
 
             EditorGUILayout.EndVertical();
 
+            EditorGUILayout.Space(10);
+            EditorGUILayout.LabelField("Dialog UI", EditorStyles.boldLabel);
+
+            SerializedProperty dialogCanvas = serializedObject.FindProperty("dialogCanvas");
+            EditorGUILayout.PropertyField(dialogCanvas);
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("giverNameText"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("questDescriptionText"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("choicesParent"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("choiceTemplate"));
+
+            bool createDialog = !Application.isPlaying
+                && !serializedObject.isEditingMultipleObjects
+                && dialogCanvas.objectReferenceValue == null
+                && GUILayout.Button("Create Dialog to Customize");
+
             // Creator Events section - NOW APPEARS AFTER Interaction Choices
             EditorGUILayout.Space(10);
             EditorGUILayout.LabelField("Creator Events", EditorStyles.boldLabel);
@@ -188,9 +204,10 @@ namespace U3D.Editor
             EditorGUILayout.PropertyField(OnPlayerEnterRangeEvent);
             EditorGUILayout.PropertyField(OnPlayerExitRangeEvent);
 
-
-
             serializedObject.ApplyModifiedProperties();
+
+            if (createDialog)
+                U3DQuestSystemTools.CreateQuestGiverDialog(questGiver);
         }
     }
 }

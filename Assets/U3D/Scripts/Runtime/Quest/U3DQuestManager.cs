@@ -24,10 +24,10 @@ namespace U3D
         [SerializeField] private List<U3DQuest> activeQuests = new List<U3DQuest>();
 
         [Header("UI References")]
-        [Tooltip("Canvas that displays the quest log UI. Leave empty to use default quest UI")]
+        [Tooltip("Optional. Canvas for a quest log that lists every active quest. Leave empty when you use a U3D Quest Board.")]
         [SerializeField] private Canvas questLogCanvas;
 
-        [Tooltip("Parent transform where quest UI elements will be created")]
+        [Tooltip("Optional. Parent transform where the quest log creates its entries")]
         [SerializeField] private Transform questListParent;
 
         [Header("Quest Events")]
@@ -261,7 +261,7 @@ namespace U3D
         }
 
         /// <summary>
-        /// Initialize the quest UI - Canvas is always enabled if QuestManager exists
+        /// Show the quest log if one is assigned
         /// </summary>
         private void InitializeQuestUI()
         {
@@ -272,10 +272,6 @@ namespace U3D
                 // Canvas is always enabled when QuestManager exists
                 questLogCanvas.gameObject.SetActive(true);
                 questLogCanvas.enabled = true;
-            }
-            else
-            {
-                Debug.LogError("QuestLogCanvas is not assigned in QuestManager!");
             }
         }
 
@@ -310,10 +306,7 @@ namespace U3D
         private void CreateQuestUI(U3DQuest quest)
         {
             if (questListParent == null || quest == null)
-            {
-                Debug.LogError("questListParent is null! Cannot create quest UI.");
                 return;
-            }
 
             if (questUIElements.ContainsKey(quest))
                 return;
@@ -329,7 +322,7 @@ namespace U3D
                     layoutGroup.spacing = 10f;
                     layoutGroup.padding = new RectOffset(10, 10, 10, 10);
                     layoutGroup.childControlWidth = true;
-                    layoutGroup.childControlHeight = false;
+                    layoutGroup.childControlHeight = true;
                     layoutGroup.childForceExpandWidth = true;
                     layoutGroup.childForceExpandHeight = false;
                     layoutGroup.childAlignment = TextAnchor.UpperCenter;
@@ -360,7 +353,6 @@ namespace U3D
             // Add LayoutElement for proper sizing
             LayoutElement layoutElement = questContainer.AddComponent<LayoutElement>();
             layoutElement.minHeight = 80;
-            layoutElement.preferredHeight = 100;
 
             // Create vertical layout for quest content
             VerticalLayoutGroup questLayout = questContainer.AddComponent<VerticalLayoutGroup>();

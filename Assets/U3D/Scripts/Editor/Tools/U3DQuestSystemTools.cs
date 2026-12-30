@@ -1,6 +1,5 @@
 ﻿using UnityEngine;
 using UnityEditor;
-using UnityEngine.UI;
 using TMPro;
 using U3D;
 
@@ -22,7 +21,8 @@ namespace U3D.Editor
             if (existingManager != null)
             {
                 EditorUtility.DisplayDialog("Quest System",
-                    "Quest System already exists in the scene!\n\nFound QuestManager on: " + existingManager.gameObject.name,
+                    "Quest System already exists in the scene!\n\nFound QuestManager on: " + existingManager.gameObject.name +
+                    "\n\nTo add a quest board, use GameObject > U3D > Quest System > U3D Quest Board.",
                     "OK");
                 Selection.activeGameObject = existingManager.gameObject;
                 return;
@@ -36,102 +36,74 @@ namespace U3D.Editor
             AudioSource audioSource = questManagerObj.AddComponent<AudioSource>();
             audioSource.playOnAwake = false;
 
-            // Create Quest Log UI Canvas
-            GameObject questLogObj = CreateQuestLogUI();
-
-            // Connect QuestManager to UI
-            Canvas questLogCanvas = questLogObj.GetComponent<Canvas>();
-
-            // Use reflection or SerializedObject to set the private field
-            SerializedObject serializedManager = new SerializedObject(questManager);
-            SerializedProperty canvasProperty = serializedManager.FindProperty("questLogCanvas");
-            SerializedProperty listParentProperty = serializedManager.FindProperty("questListParent");
-
-            if (canvasProperty != null)
-                canvasProperty.objectReferenceValue = questLogCanvas;
-
-            Transform scrollContent = questLogObj.transform.Find("QuestLog/Scroll View/Viewport/Content");
-            if (listParentProperty != null && scrollContent != null)
-                listParentProperty.objectReferenceValue = scrollContent;
-
-            serializedManager.ApplyModifiedProperties();
-
-            // Position objects nicely
             questManagerObj.transform.position = Vector3.zero;
-            questLogObj.transform.position = Vector3.zero;
+            Undo.RegisterCreatedObjectUndo(questManagerObj, "Add Quest System");
+
+            CreateQuestBoard();
 
             // Select the QuestManager for immediate configuration
             Selection.activeGameObject = questManagerObj;
             EditorGUIUtility.PingObject(questManagerObj);
 
-            Debug.Log("✅ Quest System created successfully! Configure quests in the QuestManager component.");
+            Debug.Log("✅ Quest System created successfully! Place the Quest Board where players will see it, and configure quests in the QuestManager component.");
         }
 
         /// <summary>
-        /// Create a quest log UI using Unity's internal DefaultControls.CreateScrollView method
+        /// Create a world-space board that shows one quest, built from Unity's default controls
         /// </summary>
-        private static GameObject CreateQuestLogUI()
+        public static void CreateQuestBoard()
         {
-            // Create main canvas
-            GameObject canvasObj = new GameObject("QuestLogCanvas");
-            Canvas canvas = canvasObj.AddComponent<Canvas>();
-            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 100;
+            Canvas canvas = U3DQuestUIBuilder.CreateCanvas("Quest Board", new Vector2(0.5f, 0f));
+            GameObject boardObj = canvas.gameObject;
 
-            CanvasScaler scaler = canvasObj.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1920, 1080);
+            U3DWorldspaceUI worldspaceUI = boardObj.AddComponent<U3DWorldspaceUI>();
+            worldspaceUI.faceCamera = false;
+            worldspaceUI.showDistance = 8f;
+            worldspaceUI.hideDistance = 15f;
 
-            canvasObj.AddComponent<GraphicRaycaster>();
+            GameObject panel = U3DQuestUIBuilder.CreatePanel(boardObj.transform, 0f);
 
-            // Create quest log panel
-            GameObject questLogPanel = new GameObject("QuestLog");
-            questLogPanel.transform.SetParent(canvasObj.transform, false);
+            TextMeshProUGUI title = U3DQuestUIBuilder.CreateText("Title", panel.transform, "Quest Title");
+            U3DUIStyle.ApplyTitleStyle(title);
 
-            Image panelImage = questLogPanel.AddComponent<Image>();
-            panelImage.color = new Color(0, 0, 0, 0.8f);
+            TextMeshProUGUI description = U3DQuestUIBuilder.CreateText("Description", panel.transform, "Quest description");
+            description.alignment = TextAlignmentOptions.Left;
 
-            RectTransform panelRect = questLogPanel.GetComponent<RectTransform>();
-            panelRect.anchorMin = new Vector2(0.02f, 0.02f);
-            panelRect.anchorMax = new Vector2(0.35f, 0.6f);
-            panelRect.offsetMin = Vector2.zero;
-            panelRect.offsetMax = Vector2.zero;
+            U3DQuestBoardRow row = U3DQuestUIBuilder.CreateObjectiveRow(panel.transform);
 
-            // Create title using TextMeshPro with MUCH larger font
-            GameObject titleObj = new GameObject("Title");
-            titleObj.transform.SetParent(questLogPanel.transform, false);
+            TextMeshProUGUI progress = U3DQuestUIBuilder.CreateText("Progress", panel.transform, "Progress");
+            U3DUIStyle.ApplyStatusStyle(progress);
 
-            TextMeshProUGUI titleText = titleObj.AddComponent<TextMeshProUGUI>();
-            titleText.text = "QUESTS";
-            titleText.fontSize = 48; // INCREASED from 24 
-            titleText.fontStyle = FontStyles.Bold;
-            titleText.color = Color.white;
-            titleText.alignment = TextAlignmentOptions.Center;
+            TextMeshProUGUI message = U3DQuestUIBuilder.CreateText("Message", panel.transform, "Message");
 
-            RectTransform titleRect = titleObj.GetComponent<RectTransform>();
-            titleRect.anchorMin = new Vector2(0, 0.9f);
-            titleRect.anchorMax = new Vector2(1, 1);
-            titleRect.offsetMin = Vector2.zero;
-            titleRect.offsetMax = Vector2.zero;
+            SerializedObject board = new SerializedObject(boardObj.AddComponent<U3DQuestBoard>());
+            board.FindProperty("panel").objectReferenceValue = panel;
+            board.FindProperty("titleText").objectReferenceValue = title;
+            board.FindProperty("descriptionText").objectReferenceValue = description;
+            board.FindProperty("objectiveRow").objectReferenceValue = row;
+            board.FindProperty("progressText").objectReferenceValue = progress;
+            board.FindProperty("messageText").objectReferenceValue = message;
+            board.ApplyModifiedPropertiesWithoutUndo();
 
-            // Create ScrollView using Unity's internal method (same as GameObject > UI > Scroll View)
-            DefaultControls.Resources uiResources = new DefaultControls.Resources();
-            GameObject scrollViewObj = DefaultControls.CreateScrollView(uiResources);
+            if (SceneView.lastActiveSceneView != null)
+                boardObj.transform.position = SceneView.lastActiveSceneView.pivot;
 
-            // Parent the ScrollView to QuestLog panel 
-            scrollViewObj.transform.SetParent(questLogPanel.transform, false);
+            Undo.RegisterCreatedObjectUndo(boardObj, "Add Quest Board");
+            Selection.activeGameObject = boardObj;
+            EditorGUIUtility.PingObject(boardObj);
+        }
 
-            // Position the scroll view within the quest log panel
-            RectTransform scrollRect = scrollViewObj.GetComponent<RectTransform>();
-            scrollRect.anchorMin = new Vector2(0.05f, 0.05f);
-            scrollRect.anchorMax = new Vector2(0.95f, 0.85f);
-            scrollRect.offsetMin = Vector2.zero;
-            scrollRect.offsetMax = Vector2.zero;
+        /// <summary>
+        /// Add a dialog to a quest giver so its look can be customized in the scene
+        /// </summary>
+        public static void CreateQuestGiverDialog(U3DQuestGiver questGiver)
+        {
+            Undo.RecordObject(questGiver, "Create Quest Giver Dialog");
+            Canvas canvas = questGiver.CreateDialog();
+            Undo.RegisterCreatedObjectUndo(canvas.gameObject, "Create Quest Giver Dialog");
 
-            // Canvas is always enabled when QuestManager exists
-            canvasObj.SetActive(true);
-
-            return canvasObj;
+            EditorUtility.SetDirty(questGiver);
+            PrefabUtility.RecordPrefabInstancePropertyModifications(questGiver);
         }
 
         /// <summary>
@@ -201,6 +173,8 @@ namespace U3D.Editor
             {
                 giverObj.transform.position = SceneView.lastActiveSceneView.pivot;
             }
+
+            questGiver.CreateDialog();
 
             Selection.activeGameObject = giverObj;
             EditorGUIUtility.PingObject(giverObj);

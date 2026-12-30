@@ -63,7 +63,7 @@ namespace U3D
         };
 
         [Header("UI Dialog")]
-        [Tooltip("Canvas for quest dialog UI. An unstyled Dialogue Canvas will be created at runtime if one is not assigned.")]
+        [Tooltip("Canvas for the quest dialog. If empty, a default dialog is created when the player arrives.")]
         [SerializeField] private Canvas dialogCanvas;
 
         [Tooltip("TextMeshPro component for quest giver's name. Auto-created if not assigned.")]
@@ -74,6 +74,9 @@ namespace U3D
 
         [Tooltip("Parent object for interaction choice display. Auto-created if not assigned.")]
         [SerializeField] private Transform choicesParent;
+
+        [Tooltip("Text copied for each choice. Restyle it to restyle them all. If empty, choices use the default style.")]
+        [SerializeField] private TextMeshProUGUI choiceTemplate;
 
         [Tooltip("Transform that defines where the dialog will appear. Dialog will be created here if assigned, otherwise 2 units above the Quest Giver.")]
         [SerializeField] private Transform dialogPositionTransform;
@@ -119,6 +122,11 @@ namespace U3D
         {
             // Updated to use new mutually exclusive system
             ValidateInteractionChoices();
+
+            if (choiceTemplate != null)
+                choiceTemplate.gameObject.SetActive(false);
+
+            CloseDialog();
         }
 
         // Validation for new choice system
@@ -276,7 +284,7 @@ namespace U3D
         private void ShowDialog(string dialogText)
         {
             if (dialogCanvas == null)
-                CreateDefaultDialogUI();
+                CreateDialog();
 
             if (dialogCanvas != null)
             {
@@ -350,19 +358,13 @@ namespace U3D
                 return;
             }
 
-            GameObject choiceObj = new GameObject($"Choice_{choice.choiceLabel}");
-            choiceObj.transform.SetParent(choicesParent, false);
-            choiceObj.layer = LayerMask.NameToLayer("UI");
+            TextMeshProUGUI choiceText = choiceTemplate != null
+                ? Instantiate(choiceTemplate, choicesParent)
+                : U3DQuestUIBuilder.CreateText("Choice", choicesParent, "");
 
-            RectTransform rect = choiceObj.AddComponent<RectTransform>();
-            rect.sizeDelta = new Vector2(200, 30);
-
-            TextMeshProUGUI choiceText = choiceObj.AddComponent<TextMeshProUGUI>();
-            choiceText.text = $"{choice.choiceLabel} [{choice.choiceKey}]";
-            choiceText.fontSize = 24; 
-            choiceText.color = Color.white;
-            choiceText.alignment = TextAlignmentOptions.Center;
-            choiceText.raycastTarget = false;
+            choiceText.name = $"Choice_{choice.choiceLabel}";
+            choiceText.text = choice.GetDisplayText();
+            choiceText.gameObject.SetActive(true);
 
             choiceDisplays.Add(choiceText);
         }
@@ -414,95 +416,54 @@ namespace U3D
             return true; // Can give quest
         }
 
-        // CreateDefaultDialogUI to use WorldSpace instead of ScreenSpace
-        private void CreateDefaultDialogUI()
+        /// <summary>
+        /// Create a dialog in the default U3D style and assign it to this quest giver.
+        /// In the Editor it becomes a child of the quest giver, ready to customize.
+        /// </summary>
+        public Canvas CreateDialog()
         {
-            GameObject canvasObj = new GameObject("QuestGiver_Dialog");
-            canvasObj.layer = LayerMask.NameToLayer("UI");
-
-            dialogCanvas = canvasObj.AddComponent<Canvas>();
-            dialogCanvas.renderMode = RenderMode.WorldSpace; // CHANGED FROM ScreenSpaceOverlay
-            dialogCanvas.worldCamera = Camera.main; // ADDED for WorldSpace
+            dialogCanvas = U3DQuestUIBuilder.CreateCanvas("QuestGiver_Dialog", new Vector2(0.5f, 0.5f));
             dialogCanvas.sortingOrder = 100;
+            dialogCanvas.gameObject.AddComponent<GraphicRaycaster>();
 
-            canvasObj.AddComponent<GraphicRaycaster>();
-
-            // Position canvas using dialogPositionTransform if available, otherwise above quest giver
-            Transform dialogTransform = transform.Find("Dialog Position");
-            if (dialogTransform != null)
+            Transform canvasTransform = dialogCanvas.transform;
+            Transform dialogPosition = transform.Find("Dialog Position");
+            if (dialogPosition != null)
             {
-                canvasObj.transform.position = dialogTransform.position;
-                canvasObj.transform.rotation = dialogTransform.rotation;
-                canvasObj.transform.localScale = dialogTransform.localScale;
+                canvasTransform.SetPositionAndRotation(dialogPosition.position, dialogPosition.rotation);
+                canvasTransform.localScale = dialogPosition.localScale;
             }
             else
             {
-                canvasObj.transform.position = transform.position + (transform.rotation * Vector3.up * 2f);
-                canvasObj.transform.rotation = transform.rotation;
-                canvasObj.transform.localScale = Vector3.one * 0.01f;
+                canvasTransform.SetPositionAndRotation(transform.position + transform.rotation * Vector3.up * 2f, transform.rotation);
             }
 
-            GameObject panelObj = new GameObject("DialogPanel");
-            panelObj.transform.SetParent(canvasObj.transform, false);
-            panelObj.layer = LayerMask.NameToLayer("UI");
+            Transform panel = U3DQuestUIBuilder.CreatePanel(canvasTransform, 0.5f).transform;
 
-            RectTransform panelRect = panelObj.AddComponent<RectTransform>();
-            panelRect.sizeDelta = new Vector2(400, 350); // CHANGED from anchor-based sizing to fixed size
+            giverNameText = U3DQuestUIBuilder.CreateText("GiverName", panel, giverName);
+            U3DUIStyle.ApplyTitleStyle(giverNameText);
 
-            Image panelImage = panelObj.AddComponent<Image>();
-            panelImage.color = new Color(0, 0, 0, 0.8f);
-            panelImage.raycastTarget = true;
+            questDescriptionText = U3DQuestUIBuilder.CreateText("QuestDescription", panel, questOfferText);
 
-            GameObject nameObj = new GameObject("GiverName");
-            nameObj.transform.SetParent(panelObj.transform, false);
-            nameObj.layer = LayerMask.NameToLayer("UI");
-
-            RectTransform nameRect = nameObj.AddComponent<RectTransform>();
-            nameRect.anchorMin = new Vector2(0, 0.8f);
-            nameRect.anchorMax = new Vector2(1, 1);
-            nameRect.offsetMin = new Vector2(10, 0);
-            nameRect.offsetMax = new Vector2(-10, 0);
-
-            giverNameText = nameObj.AddComponent<TextMeshProUGUI>();
-            giverNameText.text = giverName;
-            giverNameText.fontSize = 54; // Keep existing font size
-            giverNameText.color = Color.white;
-            giverNameText.alignment = TextAlignmentOptions.Center;
-            giverNameText.raycastTarget = false;
-
-            GameObject descObj = new GameObject("QuestDescription");
-            descObj.transform.SetParent(panelObj.transform, false);
-            descObj.layer = LayerMask.NameToLayer("UI");
-
-            RectTransform descRect = descObj.AddComponent<RectTransform>();
-            descRect.anchorMin = new Vector2(0, 0.4f);
-            descRect.anchorMax = new Vector2(1, 0.8f);
-            descRect.offsetMin = new Vector2(10, 0);
-            descRect.offsetMax = new Vector2(-10, 0);
-
-            questDescriptionText = descObj.AddComponent<TextMeshProUGUI>();
-            questDescriptionText.text = questOfferText;
-            questDescriptionText.fontSize = 42; // Keep existing font size
-            questDescriptionText.color = Color.white;
-            questDescriptionText.alignment = TextAlignmentOptions.Center;
-            questDescriptionText.textWrappingMode = TextWrappingModes.Normal;
-            questDescriptionText.raycastTarget = false;
-
-            GameObject choicesObj = new GameObject("Choices");
-            choicesObj.transform.SetParent(panelObj.transform, false);
+            GameObject choicesObj = new GameObject("Choices", typeof(RectTransform));
             choicesObj.layer = LayerMask.NameToLayer("UI");
-
-            RectTransform choicesRect = choicesObj.AddComponent<RectTransform>();
-            choicesRect.anchorMin = new Vector2(0, 0.05f);
-            choicesRect.anchorMax = new Vector2(1, 0.4f);
-            choicesRect.offsetMin = new Vector2(10, 0);
-            choicesRect.offsetMax = new Vector2(-10, 0);
-
+            choicesObj.transform.SetParent(panel, false);
+            U3DQuestUIBuilder.AddVerticalLayout(choicesObj, 4f, new RectOffset());
             choicesParent = choicesObj.transform;
 
-            // Keep dialog visible for testing and immediate choice population
-            dialogCanvas.gameObject.SetActive(true);
-            UpdateChoicesDisplay(); // Immediately creates the choice displays
+            choiceTemplate = U3DQuestUIBuilder.CreateText("Choice", choicesParent, singleChoice.GetDisplayText());
+
+            if (Application.isPlaying)
+            {
+                dialogCanvas.worldCamera = Camera.main;
+                choiceTemplate.gameObject.SetActive(false);
+            }
+            else
+            {
+                canvasTransform.SetParent(transform, true);
+            }
+
+            return dialogCanvas;
         }
 
         [ContextMenu("Reset Quest Giver")]
