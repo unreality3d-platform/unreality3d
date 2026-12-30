@@ -12,9 +12,9 @@ namespace U3D
     /// </summary>
     public enum U3DInteractionMode
     {
-        Single,     // Default: Accept [E]
-        Binary,     // Accept [E], Decline [X]
-        Multiple    // Option A [1], Option B [2], Option C [3]
+        Single,     // Default: Accept
+        Binary,     // Accept, Decline
+        Multiple    // Option A, Option B, Option C
     }
 
     /// <summary>
@@ -22,7 +22,7 @@ namespace U3D
     /// UnityEvent field names updated to avoid interface method conflicts
     /// </summary>
     [AddComponentMenu("U3D/Quest System/U3D Quest Giver")]
-    public partial class U3DQuestGiver : MonoBehaviour
+    public partial class U3DQuestGiver : MonoBehaviour, IU3DInteractable
     {
         [Header("Quest Giver Configuration")]
         [Tooltip("Name of this quest giver (shown in dialog)")]
@@ -47,19 +47,19 @@ namespace U3D
         [SerializeField] private U3DInteractionMode interactionMode = U3DInteractionMode.Single;
 
         [Tooltip("Single choice configuration (Accept button)")]
-        [SerializeField] private U3DInteractionChoice singleChoice = new U3DInteractionChoice(KeyCode.E, "Accept", "accept");
+        [SerializeField] private U3DInteractionChoice singleChoice = new U3DInteractionChoice(KeyCode.None, "Accept", "accept");
 
         [Tooltip("Binary choice configuration (Accept/Decline buttons)")]
-        [SerializeField] private U3DInteractionChoice acceptChoice = new U3DInteractionChoice(KeyCode.E, "Accept", "accept");
-        [SerializeField] private U3DInteractionChoice declineChoice = new U3DInteractionChoice(KeyCode.X, "Decline", "decline");
+        [SerializeField] private U3DInteractionChoice acceptChoice = new U3DInteractionChoice(KeyCode.None, "Accept", "accept");
+        [SerializeField] private U3DInteractionChoice declineChoice = new U3DInteractionChoice(KeyCode.None, "Decline", "decline");
 
         [Tooltip("Multiple choice configuration (Quiz-style options)")]
         [SerializeField]
         private List<U3DInteractionChoice> multipleChoices = new List<U3DInteractionChoice>
         {
-            new U3DInteractionChoice(KeyCode.Alpha1, "Option A", "option_1"),
-            new U3DInteractionChoice(KeyCode.Alpha2, "Option B", "option_2"),
-            new U3DInteractionChoice(KeyCode.Alpha3, "Option C", "option_3")
+            new U3DInteractionChoice(KeyCode.None, "Option A", "option_1"),
+            new U3DInteractionChoice(KeyCode.None, "Option B", "option_2"),
+            new U3DInteractionChoice(KeyCode.None, "Option C", "option_3")
         };
 
         [Header("UI Dialog")]
@@ -75,7 +75,7 @@ namespace U3D
         [Tooltip("Parent object for interaction choice display. Auto-created if not assigned.")]
         [SerializeField] private Transform choicesParent;
 
-        [Tooltip("Text copied for each choice. Restyle it to restyle them all. If empty, choices use the default style.")]
+        [Tooltip("Label of the button copied for each choice. Restyle the button to restyle them all. Text without a button also works, but players can't point at it. If empty, choices use the default button.")]
         [SerializeField] private TextMeshProUGUI choiceTemplate;
 
         [Tooltip("Transform that defines where the dialog will appear. Dialog will be created here if assigned, otherwise 2 units above the Quest Giver.")]
@@ -116,7 +116,10 @@ namespace U3D
         private const float PlayerSearchInterval = 0.25f;
         private bool playerInRange = false;
         private bool questGiven = false;
-        private List<TextMeshProUGUI> choiceDisplays = new List<TextMeshProUGUI>();
+        private readonly List<GameObject> choiceDisplays = new List<GameObject>();
+
+        private bool IsDialogOpen => dialogCanvas != null && dialogCanvas.gameObject.activeInHierarchy;
+        private bool CanChoose => IsDialogOpen && (playerInRange || interactionRange <= 0);
 
         private void Awake()
         {
@@ -124,7 +127,7 @@ namespace U3D
             ValidateInteractionChoices();
 
             if (choiceTemplate != null)
-                choiceTemplate.gameObject.SetActive(false);
+                GetChoiceTemplateRoot().SetActive(false);
 
             CloseDialog();
         }
@@ -204,7 +207,7 @@ namespace U3D
                 }
             }
 
-            if (playerInRange && dialogCanvas != null && dialogCanvas.gameObject.activeInHierarchy)
+            if (CanChoose)
             {
                 HandleInput();
             }
@@ -236,12 +239,34 @@ namespace U3D
 
             foreach (U3DInteractionChoice choice in availableChoices)
             {
-                if (choice.WasKeyPressed()) // Your working Input System
+                if (choice.WasKeyPressed())
                 {
                     HandleChoiceSelected(choice);
                     break;
                 }
             }
+        }
+
+        // The Interact press, from every device. A button the player is aiming at gets the press first.
+        public void OnInteract()
+        {
+            if (CanInteract())
+                HandleChoiceSelected(GetAvailableChoices()[0]);
+        }
+
+        // With several choices the player aims at a button instead
+        public bool CanInteract()
+        {
+            return isActiveAndEnabled && CanChoose && GetAvailableChoices().Count == 1;
+        }
+
+        public void OnPlayerEnterRange() { }
+        public void OnPlayerExitRange() { }
+
+        public string GetInteractionPrompt()
+        {
+            List<U3DInteractionChoice> choices = GetAvailableChoices();
+            return choices.Count == 1 ? choices[0].choiceLabel : "Interact";
         }
 
         private void HandleChoiceSelected(U3DInteractionChoice choice)
@@ -297,6 +322,7 @@ namespace U3D
                     questDescriptionText.text = dialogText;
 
                 UpdateChoicesDisplay();
+                U3DGazePointer.RefreshWorldCanvases();
             }
         }
 
@@ -304,10 +330,12 @@ namespace U3D
         {
             if (choicesParent == null) return;
 
-            foreach (TextMeshProUGUI choiceDisplay in choiceDisplays)
+            foreach (GameObject choiceDisplay in choiceDisplays)
             {
-                if (choiceDisplay != null)
-                    DestroyImmediate(choiceDisplay.gameObject);
+                if (choiceDisplay == null) continue;
+
+                choiceDisplay.SetActive(false);
+                Destroy(choiceDisplay);
             }
             choiceDisplays.Clear();
 
@@ -327,8 +355,7 @@ namespace U3D
 
             if (!CanOfferQuest())
             {
-                KeyCode interactKey = U3DKeyManager.GetPlayerInteractionKey();
-                available.Add(new U3DInteractionChoice(interactKey, "Close", "close"));
+                available.Add(new U3DInteractionChoice(KeyCode.None, "Close", "close"));
             }
             else
             {
@@ -358,15 +385,29 @@ namespace U3D
                 return;
             }
 
-            TextMeshProUGUI choiceText = choiceTemplate != null
-                ? Instantiate(choiceTemplate, choicesParent)
-                : U3DQuestUIBuilder.CreateText("Choice", choicesParent, "");
+            GameObject choiceObj = choiceTemplate != null
+                ? Instantiate(GetChoiceTemplateRoot(), choicesParent)
+                : U3DQuestUIBuilder.CreateButton("Choice", choicesParent, "").gameObject;
 
-            choiceText.name = $"Choice_{choice.choiceLabel}";
-            choiceText.text = choice.GetDisplayText();
-            choiceText.gameObject.SetActive(true);
+            choiceObj.name = $"Choice_{choice.choiceLabel}";
+            choiceObj.SetActive(true);
 
-            choiceDisplays.Add(choiceText);
+            // Text without a button can't be aimed at, so it shows its shortcut key
+            Button button = choiceObj.GetComponent<Button>();
+            if (button != null)
+                button.onClick.AddListener(() => HandleChoiceSelected(choice));
+
+            TextMeshProUGUI choiceText = choiceObj.GetComponentInChildren<TextMeshProUGUI>(true);
+            if (choiceText != null)
+                choiceText.text = button != null ? choice.choiceLabel : choice.GetDisplayText();
+
+            choiceDisplays.Add(choiceObj);
+        }
+
+        private GameObject GetChoiceTemplateRoot()
+        {
+            Button button = choiceTemplate.GetComponentInParent<Button>(true);
+            return button != null ? button.gameObject : choiceTemplate.gameObject;
         }
 
         // Quest acceptance to properly connect with QuestManager
@@ -438,7 +479,7 @@ namespace U3D
                 canvasTransform.SetPositionAndRotation(transform.position + transform.rotation * Vector3.up * 2f, transform.rotation);
             }
 
-            Transform panel = U3DQuestUIBuilder.CreatePanel(canvasTransform, 0.5f).transform;
+            Transform panel = U3DQuestUIBuilder.CreatePanel(canvasTransform).transform;
 
             giverNameText = U3DQuestUIBuilder.CreateText("GiverName", panel, giverName);
             U3DUIStyle.ApplyTitleStyle(giverNameText);
@@ -451,12 +492,13 @@ namespace U3D
             U3DQuestUIBuilder.AddVerticalLayout(choicesObj, 4f, new RectOffset());
             choicesParent = choicesObj.transform;
 
-            choiceTemplate = U3DQuestUIBuilder.CreateText("Choice", choicesParent, singleChoice.GetDisplayText());
+            Button choiceButton = U3DQuestUIBuilder.CreateButton("Choice", choicesParent, singleChoice.choiceLabel);
+            choiceTemplate = choiceButton.GetComponentInChildren<TextMeshProUGUI>();
 
             if (Application.isPlaying)
             {
                 dialogCanvas.worldCamera = Camera.main;
-                choiceTemplate.gameObject.SetActive(false);
+                choiceButton.gameObject.SetActive(false);
             }
             else
             {

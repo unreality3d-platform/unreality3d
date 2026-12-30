@@ -6,13 +6,14 @@ namespace U3D
 {
     /// <summary>
     /// Builds the shared parts of quest UI from Unity's default controls and U3DUIStyle.
-    /// Nothing built here blocks clicks.
+    /// Only buttons receive clicks.
     /// </summary>
     public static class U3DQuestUIBuilder
     {
         public const float PanelWidth = 300f;
 
         private const float DefaultCanvasHeight = 200f;
+        private const float ButtonHeight = 30f;
         private const float MarkSize = 14f;
         private const float MarkInset = 3f;
 
@@ -29,30 +30,25 @@ namespace U3D
             rect.sizeDelta = new Vector2(PanelWidth, DefaultCanvasHeight);
             rect.localScale = Vector3.one * U3DUIStyle.WorldspaceCanvasScale;
 
+            // U3DGazePointer only finds buttons inside the canvas, so the canvas grows with its panel
+            AddVerticalLayout(canvasObj, 0f, new RectOffset());
+            ContentSizeFitter fitter = canvasObj.AddComponent<ContentSizeFitter>();
+            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
             return canvas;
         }
 
         /// <summary>
-        /// Create a panel as wide as its parent that grows to fit its content
+        /// Create a panel that fills its canvas and grows to fit its content
         /// </summary>
-        public static GameObject CreatePanel(Transform parent, float verticalPivot)
+        public static GameObject CreatePanel(Transform parent)
         {
             GameObject panel = DefaultControls.CreatePanel(new DefaultControls.Resources());
             Place(panel, "Panel", parent);
             U3DUIStyle.ApplyPanelStyle(panel);
             panel.GetComponent<Image>().raycastTarget = false;
 
-            RectTransform rect = panel.GetComponent<RectTransform>();
-            rect.anchorMin = new Vector2(0f, verticalPivot);
-            rect.anchorMax = new Vector2(1f, verticalPivot);
-            rect.pivot = new Vector2(0.5f, verticalPivot);
-            rect.sizeDelta = Vector2.zero;
-            rect.anchoredPosition = Vector2.zero;
-
             AddVerticalLayout(panel, 8f, new RectOffset(15, 15, 15, 15));
-
-            ContentSizeFitter fitter = panel.AddComponent<ContentSizeFitter>();
-            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
             return panel;
         }
@@ -69,6 +65,29 @@ namespace U3D
             U3DUIStyle.ApplyBodyStyle(text);
 
             return text;
+        }
+
+        /// <summary>
+        /// Create a button that can be clicked, or pressed with Interact while looking or pointing at it
+        /// </summary>
+        public static Button CreateButton(string name, Transform parent, string label)
+        {
+            GameObject buttonObj = TMP_DefaultControls.CreateButton(new TMP_DefaultControls.Resources());
+            Place(buttonObj, name, parent);
+            U3DUIStyle.ApplyButtonStyle(buttonObj, label);
+
+            TextMeshProUGUI text = buttonObj.GetComponentInChildren<TextMeshProUGUI>();
+            text.gameObject.layer = buttonObj.layer;
+            text.raycastTarget = false;
+
+            LayoutElement layout = buttonObj.AddComponent<LayoutElement>();
+            layout.minHeight = ButtonHeight;
+            layout.preferredHeight = ButtonHeight;
+
+            // A clicked button must not stay selected, or Space would press it again
+            Button button = buttonObj.GetComponent<Button>();
+            button.navigation = new Navigation { mode = Navigation.Mode.None };
+            return button;
         }
 
         /// <summary>

@@ -10,8 +10,8 @@ namespace U3D
     [System.Serializable]
     public class U3DInteractionChoice
     {
-        [Tooltip("The key players press for this choice")]
-        public KeyCode choiceKey = KeyCode.E;
+        [Tooltip("Optional keyboard shortcut for this choice. None uses only the Interact press.")]
+        public KeyCode choiceKey = KeyCode.None;
 
         [Tooltip("Text label shown to the player for this choice")]
         public string choiceLabel = "Accept";
@@ -30,11 +30,11 @@ namespace U3D
         }
 
         /// <summary>
-        /// Get display text for UI (e.g., "Accept [E]")
+        /// Get display text for UI (e.g., "Accept [E]", or "Accept" with no shortcut)
         /// </summary>
         public string GetDisplayText()
         {
-            return $"{choiceLabel} [{choiceKey}]";
+            return choiceKey == KeyCode.None ? choiceLabel : $"{choiceLabel} [{choiceKey}]";
         }
 
         /// <summary>

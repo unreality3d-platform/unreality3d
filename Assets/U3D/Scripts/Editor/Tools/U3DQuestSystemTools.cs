@@ -61,7 +61,7 @@ namespace U3D.Editor
             worldspaceUI.showDistance = 8f;
             worldspaceUI.hideDistance = 15f;
 
-            GameObject panel = U3DQuestUIBuilder.CreatePanel(boardObj.transform, 0f);
+            GameObject panel = U3DQuestUIBuilder.CreatePanel(boardObj.transform);
 
             TextMeshProUGUI title = U3DQuestUIBuilder.CreateText("Title", panel.transform, "Quest Title");
             U3DUIStyle.ApplyTitleStyle(title);

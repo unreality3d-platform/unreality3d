@@ -91,7 +91,8 @@ namespace U3D.Editor
             EditorGUILayout.LabelField("Interaction Choices", EditorStyles.boldLabel);
 
             EditorGUILayout.HelpBox(
-                "Choose how players interact with this quest giver. Each mode provides different interaction options.",
+                "Players choose with the Interact press, which works on keyboard, gamepad, touch and VR. A single choice needs no aiming. " +
+                "With two or more, players look or point at a button and press Interact, or click it. Shortcut keys are optional.",
                 MessageType.Info);
 
             // Interaction Mode Selection with radio button style
@@ -115,7 +116,7 @@ namespace U3D.Editor
                 EditorGUI.indentLevel++;
                 SerializedProperty choiceLabel = singleChoice.FindPropertyRelative("choiceLabel");
                 SerializedProperty choiceKey = singleChoice.FindPropertyRelative("choiceKey");
-                EditorGUILayout.PropertyField(choiceKey, new GUIContent("Choice Key"));
+                EditorGUILayout.PropertyField(choiceKey, new GUIContent("Shortcut Key"));
                 EditorGUILayout.PropertyField(choiceLabel, new GUIContent("Choice Label"));
                 EditorGUI.indentLevel--;
             }
@@ -143,13 +144,13 @@ namespace U3D.Editor
 
                 EditorGUILayout.LabelField("Accept Choice", EditorStyles.boldLabel);
                 EditorGUI.indentLevel++;
-                EditorGUILayout.PropertyField(acceptKey, new GUIContent("Choice Key"));
+                EditorGUILayout.PropertyField(acceptKey, new GUIContent("Shortcut Key"));
                 EditorGUILayout.PropertyField(acceptLabel, new GUIContent("Choice Label"));
                 EditorGUI.indentLevel--;
 
                 EditorGUILayout.LabelField("Decline Choice", EditorStyles.boldLabel);
                 EditorGUI.indentLevel++;
-                EditorGUILayout.PropertyField(declineKey, new GUIContent("Choice Key"));
+                EditorGUILayout.PropertyField(declineKey, new GUIContent("Shortcut Key"));
                 EditorGUILayout.PropertyField(declineLabel, new GUIContent("Choice Label"));
                 EditorGUI.indentLevel--;
                 EditorGUI.indentLevel--;
