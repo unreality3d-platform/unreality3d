@@ -237,7 +237,12 @@ namespace U3D
                 direction = playerTransform.forward;
             }
 
-            if (Physics.SphereCast(origin, detectionRadius, direction, out hit, maxClimbDistance))
+            // An invisible trigger in front of the surface must not hide it from the cast
+            QueryTriggerInteraction triggers = surfaceCollider.isTrigger
+                ? QueryTriggerInteraction.Collide
+                : QueryTriggerInteraction.Ignore;
+
+            if (Physics.SphereCast(origin, detectionRadius, direction, out hit, maxClimbDistance, Physics.DefaultRaycastLayers, triggers))
             {
                 if (hit.collider == surfaceCollider || hit.collider.transform.IsChildOf(transform))
                 {
