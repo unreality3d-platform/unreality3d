@@ -9,6 +9,7 @@ namespace U3D
     /// <summary>
     /// Fires an event on every player's machine when someone interacts with this object,
     /// either by pressing the Interact key while in range or by clicking it.
+    /// OnInteractTriggeredByMe fires only for the player who did it.
     ///
     /// Trigger Once is per person: each player may fire the trigger once, and the event
     /// reaches everyone each time. The cooldown is the local player's own rate limit.
@@ -49,6 +50,9 @@ namespace U3D
         [Header("Events")]
         [Tooltip("Called on every player's machine when someone interacts with this object. Use this for doors, buttons, switches and anything that should happen for everybody.")]
         public UnityEvent OnInteractTriggered;
+
+        [Tooltip("Called only for the player who interacted. Use this for quests, score, UI and personal feedback.")]
+        public UnityEvent OnInteractTriggeredByMe;
 
         [Tooltip("Called only on this player's machine when their interaction is refused (cooldown or already triggered).")]
         public UnityEvent OnInteractFailed;
@@ -175,6 +179,7 @@ namespace U3D
             else
             {
                 OnInteractTriggered?.Invoke();
+                SharedEvent.InvokeLocal(OnInteractTriggeredByMe);
             }
         }
 
@@ -187,6 +192,7 @@ namespace U3D
         private void OnInteractReceived(PeerId sender, object[] args)
         {
             SharedEvent.Invoke(OnInteractTriggered, cause: sender);
+            if (Session != null && sender == Session.LocalPeer) SharedEvent.InvokeLocal(OnInteractTriggeredByMe);
         }
 
         public void OnInteract()
