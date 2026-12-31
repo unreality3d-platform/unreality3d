@@ -12,6 +12,7 @@ namespace U3D
     {
         [Header("Quest Trigger Configuration")]
         [Tooltip("Quest objective that will progress when this trigger is activated")]
+        [U3DQuestPicker("Choose an objective", "Choose an objective, or this trigger won't do anything.")]
         [SerializeField] private U3DQuestObjective targetObjective;
 
         [Tooltip("How much progress to add to the objective when triggered")]

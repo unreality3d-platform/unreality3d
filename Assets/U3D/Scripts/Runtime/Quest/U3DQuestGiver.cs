@@ -29,6 +29,7 @@ namespace U3D
         public string giverName = "Quest Giver";
 
         [Tooltip("The quest this NPC will give to players")]
+        [U3DQuestPicker("Choose a quest", "Choose a quest, or this Quest Giver won't offer anything.")]
         [SerializeField] private U3DQuest questToGive;
 
         [Tooltip("Can this quest giver give the same quest multiple times?")]

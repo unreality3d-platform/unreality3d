@@ -17,20 +17,35 @@ namespace U3D.Editor
         public static void CreateQuestSystem()
         {
             // Check if QuestManager already exists
-            U3DQuestManager existingManager = Object.FindAnyObjectByType<U3DQuestManager>();
+            U3DQuestManager existingManager = FindQuestManager();
             if (existingManager != null)
             {
                 EditorUtility.DisplayDialog("Quest System",
                     "Quest System already exists in the scene!\n\nFound QuestManager on: " + existingManager.gameObject.name +
-                    "\n\nTo add a quest board, use GameObject > U3D > Quest System > U3D Quest Board.",
+                    "\n\nTo add more to it, use Add Another Quest or Add Another Quest Board.",
                     "OK");
                 Selection.activeGameObject = existingManager.gameObject;
                 return;
             }
 
-            // Create QuestManager GameObject
+            CreateQuestManager();
+            CreateQuestBoard();
+
+            // The quest is created last so it ends up selected for immediate configuration
+            CreateBasicQuest();
+
+            Debug.Log("✅ Quest System created successfully! Place the Quest Board where players will see it, and set up your first quest in the Inspector.");
+        }
+
+        private static U3DQuestManager FindQuestManager()
+        {
+            return Object.FindAnyObjectByType<U3DQuestManager>(FindObjectsInactive.Include);
+        }
+
+        private static void CreateQuestManager()
+        {
             GameObject questManagerObj = new GameObject("QuestManager");
-            U3DQuestManager questManager = questManagerObj.AddComponent<U3DQuestManager>();
+            questManagerObj.AddComponent<U3DQuestManager>();
 
             // Add AudioSource for quest sounds
             AudioSource audioSource = questManagerObj.AddComponent<AudioSource>();
@@ -38,14 +53,15 @@ namespace U3D.Editor
 
             questManagerObj.transform.position = Vector3.zero;
             Undo.RegisterCreatedObjectUndo(questManagerObj, "Add Quest System");
+        }
 
-            CreateQuestBoard();
-
-            // Select the QuestManager for immediate configuration
-            Selection.activeGameObject = questManagerObj;
-            EditorGUIUtility.PingObject(questManagerObj);
-
-            Debug.Log("✅ Quest System created successfully! Place the Quest Board where players will see it, and configure quests in the QuestManager component.");
+        /// <summary>
+        /// Quests need a QuestManager in the scene, so tools that add quest objects create a missing one
+        /// </summary>
+        private static void EnsureQuestManager()
+        {
+            if (FindQuestManager() == null)
+                CreateQuestManager();
         }
 
         /// <summary>
@@ -53,6 +69,8 @@ namespace U3D.Editor
         /// </summary>
         public static void CreateQuestBoard()
         {
+            EnsureQuestManager();
+
             Canvas canvas = U3DQuestUIBuilder.CreateCanvas("Quest Board", new Vector2(0.5f, 0f));
             GameObject boardObj = canvas.gameObject;
 
@@ -88,7 +106,7 @@ namespace U3D.Editor
             if (SceneView.lastActiveSceneView != null)
                 boardObj.transform.position = SceneView.lastActiveSceneView.pivot;
 
-            Undo.RegisterCreatedObjectUndo(boardObj, "Add Quest Board");
+            Undo.RegisterCreatedObjectUndo(boardObj, "Add Another Quest Board");
             Selection.activeGameObject = boardObj;
             EditorGUIUtility.PingObject(boardObj);
         }
@@ -111,6 +129,8 @@ namespace U3D.Editor
         /// </summary>
         public static void CreateBasicQuest()
         {
+            EnsureQuestManager();
+
             GameObject questObj = new GameObject("New Quest");
 
             // Add Quest component
@@ -134,6 +154,7 @@ namespace U3D.Editor
                 questObj.transform.position = SceneView.lastActiveSceneView.pivot;
             }
 
+            Undo.RegisterCreatedObjectUndo(questObj, "Add Another Quest");
             Selection.activeGameObject = questObj;
             EditorGUIUtility.PingObject(questObj);
 
@@ -141,10 +162,51 @@ namespace U3D.Editor
         }
 
         /// <summary>
+        /// Add an objective to the selected quest, or to the quest the selected objective belongs to
+        /// </summary>
+        public static void CreateQuestObjective()
+        {
+            GameObject selected = Selection.activeGameObject;
+            U3DQuest quest = selected != null && !EditorUtility.IsPersistent(selected)
+                ? selected.GetComponentInParent<U3DQuest>(true)
+                : null;
+
+            if (quest == null)
+            {
+                EditorUtility.DisplayDialog("Add Quest Objective",
+                    "Objectives belong to a quest. Select a quest in the Hierarchy, then click Add Quest Objective.\n\n" +
+                    "To create a quest, use Add Another Quest.",
+                    "OK");
+                return;
+            }
+
+            EnsureQuestManager();
+
+            GameObject objectiveObj = new GameObject("Quest Objective");
+            objectiveObj.transform.SetParent(quest.transform, false);
+
+            U3DQuestObjective objective = objectiveObj.AddComponent<U3DQuestObjective>();
+            objective.objectiveDescription = "Complete this objective";
+            Undo.RegisterCreatedObjectUndo(objectiveObj, "Add Quest Objective");
+
+            // Only the new objective is added, so objectives a creator assigned from elsewhere stay in the list
+            SerializedObject so = new SerializedObject(quest);
+            SerializedProperty objectives = so.FindProperty("objectives");
+            objectives.arraySize++;
+            objectives.GetArrayElementAtIndex(objectives.arraySize - 1).objectReferenceValue = objective;
+            so.ApplyModifiedProperties();
+
+            Selection.activeGameObject = objectiveObj;
+            EditorGUIUtility.PingObject(objectiveObj);
+        }
+
+        /// <summary>
         /// Create a quest giver NPC with automatic setup - UPDATED for URP Lit magenta material
         /// </summary>
         public static void CreateQuestGiver()
         {
+            EnsureQuestManager();
+
             GameObject giverObj = new GameObject("Quest Giver");
 
             // Add visual representation (cube)
@@ -176,6 +238,7 @@ namespace U3D.Editor
 
             questGiver.CreateDialog();
 
+            Undo.RegisterCreatedObjectUndo(giverObj, "Add Quest Giver");
             Selection.activeGameObject = giverObj;
             EditorGUIUtility.PingObject(giverObj);
 
@@ -183,72 +246,50 @@ namespace U3D.Editor
         }
 
         /// <summary>
-        /// Create a quest trigger for collectibles or interactions
+        /// Create a trigger zone that progresses a quest objective
         /// </summary>
         public static void CreateQuestTrigger()
         {
-            GameObject[] selectedObjects = Selection.gameObjects;
+            GameObject triggerObj = new GameObject("Quest Trigger");
 
-            if (selectedObjects.Length == 0)
+            BoxCollider collider = triggerObj.AddComponent<BoxCollider>();
+            collider.isTrigger = true;
+            collider.size = new Vector3(2f, 2f, 2f);
+            collider.center = new Vector3(0f, 1f, 0f);
+
+            triggerObj.AddComponent<U3DQuestTrigger>();
+
+            if (SceneView.lastActiveSceneView != null)
+                triggerObj.transform.position = SceneView.lastActiveSceneView.pivot;
+
+            Undo.RegisterCreatedObjectUndo(triggerObj, "Add Quest Trigger");
+            Selection.activeGameObject = triggerObj;
+            EditorGUIUtility.PingObject(triggerObj);
+        }
+
+        /// <summary>
+        /// Turn the selected object into a quest trigger
+        /// </summary>
+        public static void MakeQuestTrigger()
+        {
+            GameObject selected = Selection.activeGameObject;
+            if (selected == null)
             {
-                // Create new trigger object
-                GameObject triggerObj = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                triggerObj.name = "Quest Trigger";
-
-                // Configure as trigger
-                Collider collider = triggerObj.GetComponent<Collider>();
-                collider.isTrigger = true;
-
-                // Make it semi-transparent
-                Renderer renderer = triggerObj.GetComponent<Renderer>();
-                Material material = new Material(Shader.Find("Standard"));
-                material.color = new Color(0, 1, 0, 0.3f);
-                material.SetFloat("_Mode", 3); // Transparent mode
-                material.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-                material.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-                material.SetInt("_ZWrite", 0);
-                material.DisableKeyword("_ALPHATEST_ON");
-                material.EnableKeyword("_ALPHABLEND_ON");
-                material.DisableKeyword("_ALPHAPREMULTIPLY_ON");
-                material.renderQueue = 3000;
-                renderer.material = material;
-
-                // Add quest trigger component
-                U3DQuestTrigger questTrigger = triggerObj.AddComponent<U3DQuestTrigger>();
-
-                // Position nicely
-                if (SceneView.lastActiveSceneView != null)
-                {
-                    triggerObj.transform.position = SceneView.lastActiveSceneView.pivot;
-                }
-
-                Selection.activeGameObject = triggerObj;
-                Debug.Log("✅ Quest Trigger created! Connect it to a Quest Objective in the Inspector.");
+                Debug.LogWarning("Please select an object first. To create a new trigger instead, use Add Quest Trigger.");
+                return;
             }
-            else
-            {
-                // Add trigger components to selected objects
-                foreach (GameObject obj in selectedObjects)
-                {
-                    if (obj.GetComponent<U3DQuestTrigger>() == null)
-                    {
-                        // Ensure object has a collider
-                        Collider collider = obj.GetComponent<Collider>();
-                        if (collider == null)
-                        {
-                            collider = obj.AddComponent<BoxCollider>();
-                        }
-                        collider.isTrigger = true;
 
-                        // Add quest trigger component
-                        U3DQuestTrigger questTrigger = obj.AddComponent<U3DQuestTrigger>();
+            Collider collider = selected.GetComponent<Collider>();
+            if (collider == null)
+                collider = Undo.AddComponent<BoxCollider>(selected);
 
-                        Undo.RegisterCreatedObjectUndo(questTrigger, "Add Quest Trigger");
-                    }
-                }
+            Undo.RecordObject(collider, "Make Quest Trigger");
+            collider.isTrigger = true;
 
-                Debug.Log($"✅ Added Quest Trigger components to {selectedObjects.Length} object(s). Connect them to Quest Objectives in the Inspector.");
-            }
+            if (selected.GetComponent<U3DQuestTrigger>() == null)
+                Undo.AddComponent<U3DQuestTrigger>(selected);
+
+            EditorUtility.SetDirty(selected);
         }
     }
 }

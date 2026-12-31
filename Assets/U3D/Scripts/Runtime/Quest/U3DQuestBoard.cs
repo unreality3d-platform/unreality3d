@@ -23,6 +23,7 @@ namespace U3D
     {
         [Header("Quest")]
         [Tooltip("The quest this board shows. Leave empty to show whichever active quest started most recently.")]
+        [U3DQuestPicker("Most recently started quest")]
         [SerializeField] private U3DQuest quest;
 
         [Header("When Complete")]

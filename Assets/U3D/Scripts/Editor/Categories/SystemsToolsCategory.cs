@@ -21,7 +21,13 @@ namespace U3D.Editor
             tools = new List<CreatorTool>
             {
                 new CreatorTool("🟢 Add U3D Core Prefab", "Required in every scene. Contains networking, deployment, player spawning, and platform systems. Will not add a duplicate.", AddCorePrefab),
-                new CreatorTool("🟢 Add Quest System", "Create single-player missions and objectives for your experience", () => U3DQuestSystemTools.CreateQuestSystem()),
+                new CreatorTool("🟢 Add Quest System", "Start here to create single-player missions for your experience. Adds a Quest Manager, a first quest with one objective, and a Quest Board that shows it. Will not add a duplicate.", () => U3DQuestSystemTools.CreateQuestSystem()),
+                new CreatorTool("🟢 Add Another Quest", "Adds another quest to your quest system. Set its title and description in the Inspector.", () => U3DQuestSystemTools.CreateBasicQuest()),
+                new CreatorTool("🟢 Add Quest Objective", "Adds another objective to a quest. With the quest selected in the Hierarchy, click to add a step players complete.", () => U3DQuestSystemTools.CreateQuestObjective(), true),
+                new CreatorTool("🟢 Add Quest Giver", "Creates a character stand-in that offers a quest when players walk up. Choose the quest and the replies in the Inspector, then swap in your own model for the cube.", () => U3DQuestSystemTools.CreateQuestGiver()),
+                new CreatorTool("🟢 Add Quest Trigger", "Creates an invisible trigger zone that progresses an objective when players walk into it. Choose the Target Objective in the Inspector.", () => U3DQuestSystemTools.CreateQuestTrigger()),
+                new CreatorTool("🟢 Make Quest Trigger", "Turns the selected object into a quest trigger, so walking into it progresses an objective. Becomes a trigger, so it won't block the player.", () => U3DQuestSystemTools.MakeQuestTrigger(), true),
+                new CreatorTool("🟢 Add Another Quest Board", "Adds another board, so you can show a different quest or put one in another place. Choose a quest in the Inspector, or leave it to show whichever quest started most recently.", () => U3DQuestSystemTools.CreateQuestBoard()),
                 new CreatorTool("🟢 Add Scorable", "Creates a worldspace scoreboard you can place anywhere in your scene.", () => U3DScorableTools.AddScorable()),
                 new CreatorTool("🟢 Make Scorable", "Adds a U3DScorable component to the selected object. The object should have a TextMeshPro component in its hierarchy.", () => U3DScorableTools.MakeScorable(), true),
                 new CreatorTool("🟢 Add Gaze Reticle", "Adds a small aiming dot at screen center to the player. Helps players see where they're pointing for UI and interaction, especially in VR. Hides automatically in third-person. Adds to the player prefab; will not add a duplicate.", AddGazeReticle),
