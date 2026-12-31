@@ -59,7 +59,7 @@ namespace U3D.UI
         [SerializeField] private RectTransform bar;
         [Tooltip("Shown instead of the bar while it is collapsed.")]
         [SerializeField] private RectTransform collapsedChip;
-        [Tooltip("Text on the collapsed chip. Follows the bar's title.")]
+                [Tooltip("Text on the collapsed chip. Names the menu the bar shows, followed by the other menu when the bar offers both.")]
         [SerializeField] private TextMeshProUGUI collapsedLabel;
         [SerializeField] private GridLayoutGroup slotGrid;
         [SerializeField] private U3DPlayerMenuSlot[] slots = new U3DPlayerMenuSlot[U3DInventory.SLOT_COUNT];
@@ -324,9 +324,13 @@ namespace U3D.UI
 
         private void Refresh()
         {
-            string title = ShownPage == Page.Emotes ? EmotesTitle : InventoryTitle;
+            bool emotesShown = ShownPage == Page.Emotes;
+            string title = emotesShown ? EmotesTitle : InventoryTitle;
+            string otherTitle = emotesShown ? InventoryTitle : EmotesTitle;
+
             if (titleLabel != null) titleLabel.text = title;
-            if (collapsedLabel != null) collapsedLabel.text = title;
+            if (collapsedLabel != null)
+                collapsedLabel.text = InventoryAvailable && EmotesAvailable ? title + " / " + otherTitle : title;
 
             RefreshAllSlots();
             ApplyVisibility();
