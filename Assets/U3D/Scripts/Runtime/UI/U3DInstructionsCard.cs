@@ -425,9 +425,14 @@ namespace U3D.UI
             var lines = new List<Line>();
             InputActionMap map = asset != null ? asset.FindActionMap("Player") : null;
             bool canMove = player == null || player.EnableMovement;
+            bool canSprint = sprint && canMove && (player == null || player.EnableSprintToggle);
 
             if (move && canMove)
                 Add(lines, device == Device.Touch ? "Drag left side" : Label(map, "Move", device), "Move");
+
+            // Beside Move on touch, because both use the left side of the screen.
+            if (canSprint && device == Device.Touch)
+                Add(lines, "Press left side, wait, then drag", "Sprint");
 
             if (look)
                 Add(lines, LookInput(map, device, player), device == Device.VR ? "Turn" : "Look");
@@ -445,10 +450,10 @@ namespace U3D.UI
             if (jump && canMove && (player == null || player.EnableJumping))
                 Add(lines, device == Device.Touch ? "Double-tap bottom middle" : Label(map, "Jump", device), "Jump");
 
-            if (sprint && canMove && (player == null || player.EnableSprintToggle))
-                Add(lines, device == Device.Touch ? "Hold left side, then drag" : Label(map, "Sprint", device), "Sprint");
-
             if (device == Device.Touch) return lines;
+
+            if (canSprint)
+                Add(lines, Label(map, "Sprint", device), "Sprint");
 
             if (crouch && canMove && (player == null || player.EnableCrouchToggle))
                 Add(lines, Label(map, "Crouch", device), "Crouch");

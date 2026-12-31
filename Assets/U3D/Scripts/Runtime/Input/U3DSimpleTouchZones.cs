@@ -4,6 +4,7 @@ using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.EnhancedTouch;
 using UnityEngine.InputSystem.Utilities;
+using UnityEngine.UI;
 using U3D.XR;
 using ETouch = UnityEngine.InputSystem.EnhancedTouch.Touch;
 
@@ -26,7 +27,8 @@ namespace U3D.Input
     ///   Left half (continuous move stick) and right half (continuous look
     ///   stick) — both run as virtual analog sticks that respond every frame
     ///   the finger is down, not just while dragging. Two fingers can coexist
-    ///   so move + look works simultaneously.
+    ///   so move + look works simultaneously. Holding the move finger still for
+    ///   longPressTime before dragging sprints until that finger lifts.
     ///
     ///   Middle-middle band (35-65% width, 35-65% height) — double-tap fires
     ///   Interact. Aligned with the gaze pointer reticle so "tap what you're
@@ -76,6 +78,10 @@ namespace U3D.Input
 
         [Tooltip("How diagonal a center two-finger pinch may be and still count: the largest allowed horizontal-to-vertical ratio of the gap between the two fingers. 1 = up to 45 degrees off vertical. Raise toward 2 to accept more diagonal pinches (more forgiving); lower toward 0 to require a near-vertical pinch. Keeps the gesture distinct from the side-by-side motion of the move and look thumbs.")]
         [SerializeField] private float pinchMaxDiagonalRatio = 1.0f;
+
+        private readonly List<RaycastResult> _uiHits = new List<RaycastResult>();
+        private PointerEventData _uiPointer;
+        private EventSystem _uiPointerSystem;
 
         private Dictionary<int, TouchData> activeTouches = new Dictionary<int, TouchData>();
         private TouchData movementTouch;
@@ -314,7 +320,9 @@ namespace U3D.Input
 
                 if (touch.began || !activeTouches.ContainsKey(id))
                 {
-                    HandleTouchBegan(touch);
+                    // A finger first seen as it lifts would never be removed, and would block its stick.
+                    if (!touch.ended)
+                        HandleTouchBegan(touch);
                 }
                 else if (touch.ended)
                 {
@@ -523,7 +531,7 @@ namespace U3D.Input
 
             Vector2 position = touch.screenPosition;
 
-            if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject(id))
+            if (IsOverBlockingUI(position))
                 return;
 
             bool isLeftSide = position.x < Screen.width * screenDivider;
@@ -575,6 +583,42 @@ namespace U3D.Input
                 data.role = TouchRole.Look;
                 lookTouch = data;
             }
+        }
+
+        /// <summary>
+        /// Whether UI at this position should take the touch instead of move, look, interact and jump.
+        /// Screen UI always does. Worldspace UI does only where a working control, such as a button,
+        /// slider or input field, is on top. Plain panels and labels let the touch through.
+        /// </summary>
+        private bool IsOverBlockingUI(Vector2 position)
+        {
+            EventSystem eventSystem = EventSystem.current;
+            if (eventSystem == null) return false;
+
+            if (_uiPointer == null || _uiPointerSystem != eventSystem)
+            {
+                _uiPointer = new PointerEventData(eventSystem);
+                _uiPointerSystem = eventSystem;
+            }
+
+            _uiPointer.position = position;
+            _uiHits.Clear();
+            eventSystem.RaycastAll(_uiPointer, _uiHits);
+            if (_uiHits.Count == 0) return false;
+
+            RaycastResult top = _uiHits[0];
+            _uiHits.Clear();
+
+            Canvas canvas = top.gameObject.GetComponentInParent<Canvas>();
+            if (canvas == null || canvas.rootCanvas.renderMode != RenderMode.WorldSpace)
+                return true;
+
+            GameObject handler = ExecuteEvents.GetEventHandler<IPointerClickHandler>(top.gameObject);
+            if (handler == null) handler = ExecuteEvents.GetEventHandler<IPointerDownHandler>(top.gameObject);
+            if (handler == null) handler = ExecuteEvents.GetEventHandler<IDragHandler>(top.gameObject);
+            if (handler == null) return false;
+
+            return !handler.TryGetComponent(out Selectable selectable) || selectable.IsInteractable();
         }
 
         /// <summary>

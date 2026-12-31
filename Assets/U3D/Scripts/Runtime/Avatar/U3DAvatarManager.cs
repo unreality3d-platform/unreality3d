@@ -57,17 +57,20 @@ public class U3DAvatarManager : MonoBehaviour
     private readonly List<Renderer> _attachmentRenderers = new List<Renderer>();
 
     // Subset of attachment renderers riding the head bone, registered separately by
-    // U3DPlayerAttachments. For the local wearer in VR first person these render shadow-only, so a
-    // face-covering piece (a costume head) can't block their own view — other players, VR third
-    // person, and desktop all see it normally, and the wearer keeps its shadow. The authored shadow
-    // mode is captured at registration and restored whenever suppression doesn't apply, so a piece
-    // the creator shipped with shadows off stays that way.
-    private struct HeadAttachmentEntry
-    {
-        public Renderer Renderer;
-        public UnityEngine.Rendering.ShadowCastingMode OriginalMode;
-    }
-    private readonly List<HeadAttachmentEntry> _headAttachmentEntries = new List<HeadAttachmentEntry>();
+    // U3DPlayerAttachments. In VR first person these are hidden from the wearer's own camera, so a
+    // face-covering piece (a costume head) can't block their view. Mirrors, other cameras and other
+    // players see it normally.
+    private readonly HashSet<Renderer> _headAttachmentRenderers = new HashSet<Renderer>();
+
+    // Hiding from the local player's own camera only. The renderer moves to an unnamed layer that
+    // the player camera doesn't draw and every other camera does, so mirrors still show it. The
+    // original layer is kept and restored. If a project has named every layer from 8 to 31, there
+    // is none to use, and the renderer is switched off instead, which hides it from mirrors too.
+    private const int FirstUserLayer = 8;
+    private const int LastLayer = 31;
+    private readonly Dictionary<GameObject, int> _originalLayers = new Dictionary<GameObject, int>();
+    private int _ownViewHiddenLayer = -1;
+    private bool _ownViewHiddenLayerResolved;
 
     private U3DNetworkedAnimator networkedAnimator;
     private bool isInitialized = false;
@@ -674,8 +677,10 @@ public class U3DAvatarManager : MonoBehaviour
             avatarIK.SetResolvedSteerable(resolvedSteerable);
         }
 
+        // First person is handled below, by hiding from the player's own camera only. Passing false
+        // leaves the cases that hide the body from everyone, such as a HiddenAvatar steerable.
         bool shouldShow = (avatarIK != null)
-            ? avatarIK.ShouldRender(hideInFirstPerson)
+            ? avatarIK.ShouldRender(false)
             : ResolveVisibilityFallback();
 
         // Another player's body is kept out of sight until a packet has said where they
@@ -687,44 +692,84 @@ public class U3DAvatarManager : MonoBehaviour
         if (_playback != null && !_playback.HasSample)
             shouldShow = false;
 
+        bool isLocal = playerController != null;
+        bool firstPerson = isLocal && playerController.IsFirstPerson;
+        bool inVR = isLocal && playerController.IsInVRMode;
+
+        // Outside VR the whole body and everything worn would block a first-person view. In VR the
+        // body stays visible and only pieces on the head are in the way.
+        bool hideBody = hideInFirstPerson && firstPerson && !inVR && !playerController.IsCameraTransitioning;
+        bool hideHeadPieces = firstPerson && inVR;
+
+        if (hideBody || hideHeadPieces)
+            ResolveOwnViewHiddenLayer();
+
         foreach (var r in avatarRenderers)
-        {
-            if (r != null && r.enabled != shouldShow)
-                r.enabled = shouldShow;
-        }
+            ApplyVisibility(r, shouldShow, hideBody);
 
         // Cosmetic attachments follow the avatar's own visibility — registered by
-        // U3DPlayerAttachments when each accessory is built, toggled here in lockstep with the body
-        // so a worn hat hides in first-person desktop and shows in VR and third-person exactly as
-        // the avatar does.
+        // U3DPlayerAttachments when each accessory is built, applied here in lockstep with the body.
         for (int i = 0; i < _attachmentRenderers.Count; i++)
         {
             Renderer r = _attachmentRenderers[i];
-            if (r != null && r.enabled != shouldShow)
-                r.enabled = shouldShow;
+            bool hide = hideBody || (hideHeadPieces && r != null && _headAttachmentRenderers.Contains(r));
+            ApplyVisibility(r, shouldShow, hide);
         }
+    }
 
-        // Head-attachment view protection. For the local wearer in VR first person, pieces riding
-        // the head render shadow-only so a face-covering costume head can't blind them — they keep
-        // the piece's shadow as a grounding cue, everyone else sees it normally. In VR third person
-        // the camera is behind the body, so the piece shows in full. Applied per frame against the
-        // current state so entering and exiting VR and perspective switches restore the authored
-        // mode with no separate transition handling.
-        bool suppressHeadPieces = playerController != null
-            && playerController.IsInVRMode
-            && playerController.IsFirstPerson;
+    /// <summary>
+    /// Shows or hides one renderer. hideFromOwnView hides it from the local player's camera while
+    /// every other camera, mirrors included, still draws it.
+    /// </summary>
+    private void ApplyVisibility(Renderer r, bool show, bool hideFromOwnView)
+    {
+        if (r == null) return;
 
-        for (int i = 0; i < _headAttachmentEntries.Count; i++)
+        bool useLayer = hideFromOwnView && _ownViewHiddenLayer >= 0;
+        bool enable = show && (!hideFromOwnView || useLayer);
+
+        if (r.enabled != enable)
+            r.enabled = enable;
+
+        if (useLayer) MoveToHiddenLayer(r.gameObject);
+        else RestoreLayer(r.gameObject);
+    }
+
+    private void MoveToHiddenLayer(GameObject target)
+    {
+        if (_originalLayers.ContainsKey(target)) return;
+        _originalLayers.Add(target, target.layer);
+        target.layer = _ownViewHiddenLayer;
+    }
+
+    private void RestoreLayer(GameObject target)
+    {
+        if (_originalLayers.Count == 0) return;
+        if (!_originalLayers.TryGetValue(target, out int layer)) return;
+        target.layer = layer;
+        _originalLayers.Remove(target);
+    }
+
+    /// <summary>
+    /// Picks the lowest unnamed layer the player camera draws and stops that camera drawing it.
+    /// U3DWristMount picks from the highest down, so the two don't share one. Found at run time
+    /// because layer names are saved in ProjectSettings, which template updates don't include.
+    /// </summary>
+    private void ResolveOwnViewHiddenLayer()
+    {
+        if (_ownViewHiddenLayerResolved) return;
+
+        Transform cameraTransform = playerController.CameraTransform;
+        if (cameraTransform == null || !cameraTransform.TryGetComponent(out Camera playerCamera)) return;
+
+        _ownViewHiddenLayerResolved = true;
+
+        for (int i = FirstUserLayer; i <= LastLayer; i++)
         {
-            HeadAttachmentEntry entry = _headAttachmentEntries[i];
-            if (entry.Renderer == null) continue;
-
-            UnityEngine.Rendering.ShadowCastingMode desired = suppressHeadPieces
-                ? UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly
-                : entry.OriginalMode;
-
-            if (entry.Renderer.shadowCastingMode != desired)
-                entry.Renderer.shadowCastingMode = desired;
+            if (!string.IsNullOrEmpty(LayerMask.LayerToName(i)) || (playerCamera.cullingMask & (1 << i)) == 0) continue;
+            _ownViewHiddenLayer = i;
+            playerCamera.cullingMask &= ~(1 << i);
+            return;
         }
     }
 
@@ -744,8 +789,6 @@ public class U3DAvatarManager : MonoBehaviour
             return true;
         }
 
-        if (playerController.IsInVRMode) return true;
-        if (hideInFirstPerson && playerController.IsFirstPerson) return false;
         return true;
     }
 
@@ -771,60 +814,34 @@ public class U3DAvatarManager : MonoBehaviour
     {
         if (renderers == null) return;
         for (int i = 0; i < renderers.Length; i++)
+        {
             _attachmentRenderers.Remove(renderers[i]);
+            if (renderers[i] != null) RestoreLayer(renderers[i].gameObject);
+        }
     }
 
     /// <summary>
     /// Registers head-riding attachment renderers for VR view protection, in addition to the
     /// general registration. Called by U3DPlayerAttachments for pieces attached to the head bone
-    /// or a socket under it. Captures each renderer's authored shadow mode so it can be restored
-    /// exactly. Skips nulls and duplicates.
+    /// or a socket under it. Skips nulls and duplicates.
     /// </summary>
     public void RegisterHeadAttachmentRenderers(Renderer[] renderers)
     {
         if (renderers == null) return;
         for (int i = 0; i < renderers.Length; i++)
-        {
-            Renderer r = renderers[i];
-            if (r == null) continue;
-
-            bool exists = false;
-            for (int j = 0; j < _headAttachmentEntries.Count; j++)
-            {
-                if (_headAttachmentEntries[j].Renderer == r) { exists = true; break; }
-            }
-            if (exists) continue;
-
-            _headAttachmentEntries.Add(new HeadAttachmentEntry
-            {
-                Renderer = r,
-                OriginalMode = r.shadowCastingMode
-            });
-        }
+            if (renderers[i] != null)
+                _headAttachmentRenderers.Add(renderers[i]);
     }
 
     /// <summary>
-    /// Removes head-riding attachment renderers from VR view protection, restoring each one's
-    /// authored shadow mode. Called by U3DPlayerAttachments before the accessory is destroyed.
+    /// Removes head-riding attachment renderers from VR view protection. Called by
+    /// U3DPlayerAttachments before the accessory is destroyed.
     /// </summary>
     public void UnregisterHeadAttachmentRenderers(Renderer[] renderers)
     {
         if (renderers == null) return;
         for (int i = 0; i < renderers.Length; i++)
-        {
-            Renderer r = renderers[i];
-            if (r == null) continue;
-
-            for (int j = _headAttachmentEntries.Count - 1; j >= 0; j--)
-            {
-                if (_headAttachmentEntries[j].Renderer == r)
-                {
-                    if (r != null)
-                        r.shadowCastingMode = _headAttachmentEntries[j].OriginalMode;
-                    _headAttachmentEntries.RemoveAt(j);
-                }
-            }
-        }
+            _headAttachmentRenderers.Remove(renderers[i]);
     }
 
     /// <summary>

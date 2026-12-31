@@ -14,15 +14,18 @@ namespace U3D
     /// velocity it had, so it rolls on and settles in the same place everywhere.
     ///
     /// Direction follows the player's actual movement. Walking forward pushes; walking
-    /// backward pulls. Camera yaw in place rotates. Speed is the player's own movement
+    /// backward pulls. Walking around the object turns it with the player. Speed is the player's own movement
     /// speed, so a sprinting player shoves harder. Move Resistance sets the Rigidbody's
     /// mass, which determines how other objects react on collision.
     ///
     /// Push requires the player to be touching the object. Pull requires only that the
     /// player stay within range — touching is not needed, because the player walks away
-    /// from the object to drag it. Rotate uses a ratcheted swipe: turning the camera past
-    /// a fixed threshold fires one discrete rotation step, and returning to center resets
-    /// the trigger for the next step.
+    /// from the object to drag it. Rotate follows the player's position around the object,
+    /// so it works the same with a mouse, touch or a headset, and looking around has no
+    /// effect on it.
+    ///
+    /// An object that can neither be pushed nor pulled is kinematic while driven, so a
+    /// player walking into it can't shove it or knock it over.
     ///
     /// OnMoveStart and OnMoveEnd fire on every machine — wire sounds and effects there.
     /// OnSleep and OnImpact fire on every machine from that machine's own physics.
@@ -43,14 +46,11 @@ namespace U3D
         [SerializeField] private float moveResistance = 5f;
 
         [Header("Rotation")]
-        [Tooltip("Allow rotating the object by turning the camera while engaged.")]
+        [Tooltip("Allow turning the object by walking around it while engaged. With Can Push and Can Pull both off, the object turns in place and can't be shoved or knocked over.")]
         [SerializeField] private bool canRotate = false;
 
-        [Tooltip("Local-space axis the object rotates around. (0,1,0) spins it on the floor like a turntable; (1,0,0) tips it forward and back.")]
+        [Tooltip("Local-space axis the object rotates around. (0,1,0) turns it like a turntable as the player walks around it. (1,0,0) tips it as the player walks toward or away from it.")]
         [SerializeField] private Vector3 rotationAxis = Vector3.up;
-
-        [Tooltip("Degrees the object turns per swipe. One swipe is a camera turn past the internal threshold followed by a return to center.")]
-        [SerializeField] private float anglePerSwipe = 45f;
 
         [Header("Interaction Settings")]
         [Tooltip("Maximum distance from the object before the drive auto-disengages.")]
@@ -94,13 +94,19 @@ namespace U3D
         private const float ContactTolerance = 0.15f;
 
         /// <summary>
-        /// Camera yaw change in degrees that fires one rotation step. Not exposed to
-        /// creators — the feel comes from the step size (anglePerSwipe), not the trigger
-        /// sensitivity.
+        /// Closer to the pivot than this, a small step is a large change of angle, so a
+        /// player standing on the object would spin it. Turning pauses until they move out.
         /// </summary>
-        private const float SwipeThreshold = 45f;
+        private const float MinimumTurnRadius = 0.25f;
 
-        private enum SwipeState { Center, SwipedRight, SwipedLeft }
+        /// <summary>
+        /// The most an object can turn in one physics step, in degrees. A larger change
+        /// means the player was moved, such as by a portal, rather than walked.
+        /// </summary>
+        private const float MaxTurnPerStep = 45f;
+
+        private const float MinimumTipHeight = 0.5f;
+        private const float MinimumMass = 0.1f;
 
         private NetRigidbody _motion;
         private Rigidbody _rb;
@@ -119,9 +125,10 @@ namespace U3D
         private bool _animPushing;
         private bool _animPulling;
 
-        private SwipeState _swipeState = SwipeState.Center;
-        private float _swipeCenterYaw;
-        private float _pendingRotation;
+        private Vector3 _lastPlayerPosition;
+        private Vector3 _lastPlayerOffset;
+        private bool _hasTurnReference;
+        private float _tipHeight = MinimumTipHeight;
 
         private NetRigidbody.MotionState _lastMotionState = NetRigidbody.MotionState.Resting;
         private bool _labelHidden;
@@ -203,7 +210,6 @@ namespace U3D
         {
             UpdatePlayerProximity();
             TrackMotionState();
-            UpdateRotateInput();
 
             if (_isDriveActive && !_isInRange) EndDrive();
         }
@@ -244,8 +250,7 @@ namespace U3D
         /// player walks away from the object to drag it; the tight contact test that push
         /// uses breaks for pull, where the distance increases by design.
         ///
-        /// Pending rotation from the swipe detector is applied here so all physics writes
-        /// happen in the same phase.
+        /// An object that turns but can't be pushed or pulled skips the movement half.
         /// </summary>
         private void FixedUpdate()
         {
@@ -254,19 +259,72 @@ namespace U3D
             if (_motion.State != NetRigidbody.MotionState.Driven) return;
             if (!_motion.HasAuthority) return;
 
-            ApplyPendingRotation();
-            ApplyMovement();
+            ApplyRotation();
+
+            if (IsHeldInPlace) SetAnimationState(true, false);
+            else ApplyMovement();
         }
 
-        private void ApplyPendingRotation()
+        /// <summary>
+        /// Whether this object stays where it is while driven, because neither kind of
+        /// movement is allowed.
+        /// </summary>
+        private bool IsHeldInPlace => !canPush && !canPull;
+
+        private Vector3 WorldRotationAxis => _rb.rotation * rotationAxis.normalized;
+
+        private static bool IsMostlyVertical(Vector3 axis) => Mathf.Abs(axis.y) > 0.7f;
+
+        /// <summary>
+        /// Turns the object by how far the player has walked since the last physics step.
+        ///
+        /// Around an upright axis, the object turns by the same angle the player has moved
+        /// around it. Around a level axis, it tips as if the player were pushing or pulling
+        /// its top edge.
+        /// </summary>
+        private void ApplyRotation()
         {
-            if (_pendingRotation == 0f || !canRotate) return;
+            if (!canRotate || _playerTransform == null || rotationAxis == Vector3.zero) return;
 
-            _rb.MoveRotation(
-                _rb.rotation * Quaternion.AngleAxis(_pendingRotation, rotationAxis.normalized));
-            _pendingRotation = 0f;
+            Vector3 playerPosition = _playerTransform.position;
+            Vector3 offset = playerPosition - _rb.position;
+            offset.y = 0f;
 
-            SetAnimationState(true, false);
+            Vector3 step = playerPosition - _lastPlayerPosition;
+            Vector3 previousOffset = _lastPlayerOffset;
+            bool hadReference = _hasTurnReference;
+
+            _lastPlayerPosition = playerPosition;
+            _lastPlayerOffset = offset;
+
+            Vector3 axis = WorldRotationAxis;
+            float angle;
+
+            if (IsMostlyVertical(axis))
+            {
+                _hasTurnReference = offset.sqrMagnitude > MinimumTurnRadius * MinimumTurnRadius;
+                if (!hadReference || !_hasTurnReference) return;
+
+                angle = Vector3.SignedAngle(previousOffset, offset, Vector3.up) * Mathf.Sign(axis.y);
+            }
+            else
+            {
+                _hasTurnReference = true;
+                if (!hadReference) return;
+
+                step.y = 0f;
+                Vector3 tipDirection = Vector3.Cross(axis, Vector3.up).normalized;
+                angle = Vector3.Dot(step, tipDirection) / _tipHeight * Mathf.Rad2Deg;
+            }
+
+            if (Mathf.Abs(angle) > MaxTurnPerStep) return;
+
+            if (!_rb.isKinematic)
+                _rb.angularVelocity -= Vector3.Project(_rb.angularVelocity, axis);
+
+            if (angle == 0f) return;
+
+            _rb.MoveRotation(_rb.rotation * Quaternion.AngleAxis(angle, rotationAxis.normalized));
         }
 
         private void ApplyMovement()
@@ -316,6 +374,21 @@ namespace U3D
 
             bool movingForward = Vector3.Dot(flatVelocity.normalized, cameraForward) > 0f;
 
+            Vector3 moveVelocity = flatVelocity.normalized * playerSpeed;
+
+            // On an object that also turns, walking around it only turns it. Only the part of
+            // the player's movement toward or away from it pushes or pulls.
+            if (canRotate && IsMostlyVertical(WorldRotationAxis))
+            {
+                Vector3 toObject = _rb.position - _playerTransform.position;
+                toObject.y = 0f;
+                toObject.Normalize();
+
+                float approach = Vector3.Dot(moveVelocity, toObject);
+                movingForward = approach >= -0.1f * playerSpeed;
+                moveVelocity = toObject * (movingForward ? Mathf.Max(0f, approach) : approach);
+            }
+
             if (movingForward)
             {
                 if (!canPush)
@@ -347,9 +420,6 @@ namespace U3D
                 // the drive when the player leaves range. No touch contact required.
                 SetAnimationState(false, true);
             }
-
-            Vector3 moveDirection = flatVelocity.normalized;
-            Vector3 moveVelocity = moveDirection * playerSpeed;
 
             _rb.linearVelocity = new Vector3(moveVelocity.x, _rb.linearVelocity.y, moveVelocity.z);
         }
@@ -407,59 +477,6 @@ namespace U3D
             _rb.linearVelocity = new Vector3(0f, velocity.y, 0f);
         }
 
-        // Rotation input
-
-        /// <summary>
-        /// Tracks camera yaw for the ratcheted swipe input. A single swipe is: camera turns
-        /// past the threshold in one direction (fires one rotation step), then returns to
-        /// center (resets for the next step). This prevents continuous spinning from a
-        /// sustained camera turn — the player has to move the camera back and forth.
-        ///
-        /// Runs in Update because it reads input state, not physics. The actual rotation
-        /// is queued as a pending value and applied in FixedUpdate so all physics writes
-        /// happen in the same phase.
-        /// </summary>
-        private void UpdateRotateInput()
-        {
-            if (!canRotate || !_isDriveActive) return;
-            if (_playerCamera == null) return;
-
-            float currentYaw = _playerCamera.transform.eulerAngles.y;
-            float delta = Mathf.DeltaAngle(_swipeCenterYaw, currentYaw);
-
-            switch (_swipeState)
-            {
-                case SwipeState.Center:
-                    if (delta >= SwipeThreshold)
-                    {
-                        _pendingRotation -= anglePerSwipe;
-                        _swipeState = SwipeState.SwipedRight;
-                    }
-                    else if (delta <= -SwipeThreshold)
-                    {
-                        _pendingRotation += anglePerSwipe;
-                        _swipeState = SwipeState.SwipedLeft;
-                    }
-                    break;
-
-                case SwipeState.SwipedRight:
-                    if (delta <= 0f)
-                    {
-                        _swipeState = SwipeState.Center;
-                        _swipeCenterYaw = currentYaw;
-                    }
-                    break;
-
-                case SwipeState.SwipedLeft:
-                    if (delta >= 0f)
-                    {
-                        _swipeState = SwipeState.Center;
-                        _swipeCenterYaw = currentYaw;
-                    }
-                    break;
-            }
-        }
-
         // Drive management
 
         /// <summary>
@@ -478,19 +495,23 @@ namespace U3D
             _isDriveActive = true;
             SetAnimationState(true, false);
 
-            if (canRotate && _playerCamera != null)
-                _swipeCenterYaw = _playerCamera.transform.eulerAngles.y;
-
-            _swipeState = SwipeState.Center;
-            _pendingRotation = 0f;
+            _hasTurnReference = false;
+            if (_bodyCollider != null)
+                _tipHeight = Mathf.Max(MinimumTipHeight, _bodyCollider.bounds.max.y - transform.position.y);
 
             _motion.Drive();
+
+            // Drive makes the body dynamic. An object that stays in place must not be, or the
+            // player's own capsule can shove it and knock it over.
+            if (IsHeldInPlace && _motion.State == NetRigidbody.MotionState.Driven)
+                _rb.isKinematic = true;
         }
 
         /// <summary>
         /// Ends the drive and hands the object to the world carrying whatever velocity it
         /// has, so it rolls on and settles rather than stopping dead. Every machine runs
-        /// that tail itself from the release.
+        /// that tail itself from the release. An object held in place has no velocity to
+        /// carry, so it settles where it is.
         ///
         /// A machine that cannot publish stops driving and changes nothing else. Resting
         /// the object here would freeze this copy while every other machine goes on moving
@@ -501,12 +522,14 @@ namespace U3D
             if (!_isDriveActive) return;
 
             _isDriveActive = false;
-            _pendingRotation = 0f;
             SetAnimationState(false, false);
 
             if (!IsLive || Entity == null || !_motion.HasAuthority) return;
 
-            _motion.ReleaseToWorld(_rb.linearVelocity, _rb.angularVelocity);
+            if (IsHeldInPlace)
+                _motion.PublishRest(transform.position, transform.rotation);
+            else
+                _motion.ReleaseToWorld(_rb.linearVelocity, _rb.angularVelocity);
         }
 
         /// <summary>
@@ -529,7 +552,6 @@ namespace U3D
             if (_isDriveActive)
             {
                 _isDriveActive = false;
-                _pendingRotation = 0f;
                 SetAnimationState(false, false);
             }
 
@@ -698,7 +720,7 @@ namespace U3D
         /// </summary>
         private void ApplyResistanceToMass()
         {
-            if (_rb != null) _rb.mass = moveResistance;
+            if (_rb != null) _rb.mass = Mathf.Max(MinimumMass, moveResistance);
         }
 
         // IU3DInteractable
@@ -757,8 +779,8 @@ namespace U3D
             if (maxMoveDistance <= 0f)
                 Debug.LogWarning("U3DMovable: Max move distance should be positive");
 
-            if (canRotate && anglePerSwipe <= 0f)
-                Debug.LogWarning("U3DMovable: Angle Per Swipe should be positive");
+            if (canRotate && rotationAxis == Vector3.zero)
+                Debug.LogWarning("U3DMovable: Rotation Axis can't be zero");
 
             if (_rb == null) _rb = GetComponent<Rigidbody>();
             ApplyResistanceToMass();

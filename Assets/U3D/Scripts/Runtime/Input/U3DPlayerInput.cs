@@ -48,6 +48,8 @@ namespace U3D.Input
         private Vector2 _cachedLookInput;
         private bool _jumpPressed;
         private bool _sprintPressed;
+        private bool _sprintHeld;
+        private bool _sprintIsHold;
         private bool _crouchPressed;
         private bool _flyPressed;
         private bool _interactPressed;
@@ -219,9 +221,12 @@ namespace U3D.Input
 
             if (_isVRModeActive && _webXRManager != null)
             {
+                _sprintIsHold = false;
                 PollVRInput();
                 return;
             }
+
+            _sprintIsHold = IsTouchInputActive();
 
             // Touch and keyboard/mouse run in parallel on touch-capable devices. Touch
             // takes over only once the touch zones have observed an actual touch this
@@ -235,8 +240,7 @@ namespace U3D.Input
 
                 if (touchZones.JumpRequested)
                     _jumpPressed = true;
-                if (touchZones.SprintActive)
-                    _sprintPressed = true;
+                _sprintHeld = touchZones.SprintActive;
                 if (touchZones.CrouchRequested)
                     _crouchPressed = true;
                 if (touchZones.FlyRequested)
@@ -454,9 +458,8 @@ namespace U3D.Input
             }
 
             // Skip the mouse-over-UI check when touch is driving input. Touch has its own
-            // UI avoidance — U3DSimpleTouchZones drops any touch that begins over UI, and
-            // worldspace UI on touch devices is operated by the gaze pointer plus Interact,
-            // not by direct touches on the panel. A move/look finger dragging across the
+            // UI avoidance — U3DSimpleTouchZones drops any touch that begins over screen UI or
+            // over a working control on worldspace UI. A move/look finger dragging across the
             // on-screen projection of a worldspace panel is normal looking-around, not UI
             // use; consulting the pointer check there froze that valid movement (the mobile
             // equivalent of the VR gaze-freeze). Explicit UI focus from a registered handler
@@ -495,6 +498,7 @@ namespace U3D.Input
             _jumpPressed = false;
             _jumpHeld = false;
             _sprintPressed = false;
+            _sprintHeld = false;
             _crouchPressed = false;
             _crouchHeld = false;
             _flyPressed = false;
@@ -552,6 +556,8 @@ namespace U3D.Input
             data.JumpPressed = _jumpPressed;
             data.JumpHeld = _jumpHeld;
             data.SprintPressed = _sprintPressed;
+            data.SprintHeld = _sprintHeld;
+            data.SprintIsHold = _sprintIsHold;
             data.CrouchPressed = _crouchPressed;
             data.CrouchHeld = _crouchHeld;
             data.FlyPressed = _flyPressed;

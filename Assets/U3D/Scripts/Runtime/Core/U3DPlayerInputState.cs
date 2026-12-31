@@ -16,6 +16,9 @@ public struct U3DPlayerInputState
     public bool JumpPressed;
     public bool JumpHeld;
     public bool SprintPressed;
+    public bool SprintHeld;
+    /// <summary>True when sprint lasts only while held (touch). False when a press toggles it.</summary>
+    public bool SprintIsHold;
     public bool CrouchPressed;
     public bool CrouchHeld;
     public bool FlyPressed;

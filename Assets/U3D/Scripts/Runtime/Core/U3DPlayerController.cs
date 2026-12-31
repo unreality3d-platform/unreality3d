@@ -69,6 +69,23 @@ public class U3DPlayerController : MonoBehaviour
     [Range(0f, 0.5f)]
     [SerializeField] private float zoomSmoothTime = 0.12f;
 
+    [Tooltip("The third-person camera passes in front of obstacles thinner or smaller than this, in metres, such as posts, railings and small props. Larger obstacles bring the camera closer. 0 makes every obstacle count.")]
+    [Min(0f)]
+    [SerializeField] private float ignoreObstaclesBelow = 0.5f;
+
+    [Tooltip("How long, in seconds, the third-person camera takes to ease back out after an obstacle is no longer in the way. 0 moves it instantly.")]
+    [Range(0f, 1f)]
+    [SerializeField] private float obstacleReturnTime = 0.3f;
+
+    private const float OBSTACLE_APPROACH_TIME = 0.05f;
+    private const float OBSTACLE_SETTLE_DISTANCE = 0.01f;
+
+    private readonly RaycastHit[] _cameraHits = new RaycastHit[32];
+    private float _obstructedDistance;
+    private float _obstructedDistanceVelocity;
+    private bool _cameraObstructed;
+    private bool _snapObstructedDistance = true;
+
     private U3DInteractionManager _interactionManager;
 
     private float _runtimeMouseSensitivity;
@@ -378,6 +395,8 @@ public class U3DPlayerController : MonoBehaviour
 
         if (currentCameraDistance > 0.001f && enableCameraCollision)
             localPosition = GetCollisionSafeCameraPosition(localPosition);
+        else
+            ResetCameraObstruction();
 
         playerCamera.transform.localPosition = localPosition;
     }
@@ -529,8 +548,13 @@ public class U3DPlayerController : MonoBehaviour
         if (enableJumping && input.JumpPressed)
             HandleJump();
 
-        if (enableSprintToggle && input.SprintPressed)
-            isSprinting = !isSprinting;
+        if (enableSprintToggle)
+        {
+            if (input.SprintIsHold)
+                isSprinting = input.SprintHeld;
+            else if (input.SprintPressed)
+                isSprinting = !isSprinting;
+        }
 
         if (enableCrouchToggle && input.CrouchPressed)
         {
@@ -1092,6 +1116,7 @@ public class U3DPlayerController : MonoBehaviour
             playerCamera.transform.SetParent(cameraPivot != null ? cameraPivot : transform);
             playerCamera.transform.localRotation = Quaternion.identity;
 
+            ResetCameraObstruction();
             if (cameraPivot != null)
                 UpdateCameraTransitionPosition();
             else
@@ -1495,24 +1520,118 @@ public class U3DPlayerController : MonoBehaviour
             cameraWorldTarget = transform.TransformPoint(desiredPosition);
 
         Vector3 direction = (cameraWorldTarget - pivotWorldPosition).normalized;
-        float maxDistance = Vector3.Distance(pivotWorldPosition, cameraWorldTarget);
+        float fullDistance = Vector3.Distance(pivotWorldPosition, cameraWorldTarget);
 
-        if (maxDistance < 0.1f) return desiredPosition;
-
-        int layerMask = ~(LayerMask.GetMask("Ignore Raycast") | LayerMask.GetMask("Player"));
-
-        if (Physics.SphereCast(pivotWorldPosition, cameraCollisionRadius, direction, out RaycastHit hit, maxDistance, layerMask))
+        if (fullDistance < 0.1f)
         {
-            float safeDistance = Mathf.Max(0.1f, hit.distance - cameraCollisionBuffer);
-            Vector3 safeWorldPosition = pivotWorldPosition + direction * safeDistance;
-
-            if (cameraPivot != null)
-                return Quaternion.Inverse(cameraPivot.rotation) * (safeWorldPosition - pivotWorldPosition);
-            else
-                return transform.InverseTransformPoint(safeWorldPosition);
+            ResetCameraObstruction();
+            return desiredPosition;
         }
 
-        return desiredPosition;
+        bool blocked = TryFindCameraObstacle(pivotWorldPosition, direction, fullDistance, out float obstacleDistance);
+        float distance = SmoothObstructedDistance(blocked, obstacleDistance, fullDistance);
+
+        if (distance >= fullDistance) return desiredPosition;
+
+        Vector3 safeWorldPosition = pivotWorldPosition + direction * distance;
+
+        if (cameraPivot != null)
+            return Quaternion.Inverse(cameraPivot.rotation) * (safeWorldPosition - pivotWorldPosition);
+
+        return transform.InverseTransformPoint(safeWorldPosition);
+    }
+
+    /// <summary>
+    /// Finds the nearest obstacle between the eye point and the camera. Triggers, anything
+    /// attached to the player, and obstacles smaller than ignoreObstaclesBelow don't count.
+    /// </summary>
+    bool TryFindCameraObstacle(Vector3 origin, Vector3 direction, float maxDistance, out float safeDistance)
+    {
+        safeDistance = maxDistance;
+
+        int layerMask = ~(LayerMask.GetMask("Ignore Raycast") | LayerMask.GetMask("Player"));
+        int count = Physics.SphereCastNonAlloc(origin, cameraCollisionRadius, direction, _cameraHits,
+            maxDistance, layerMask, QueryTriggerInteraction.Ignore);
+
+        float nearest = float.MaxValue;
+
+        for (int i = 0; i < count; i++)
+        {
+            RaycastHit hit = _cameraHits[i];
+
+            // A distance of 0 means the cast started inside this collider, so it gives no usable position.
+            if (hit.distance <= 0f || hit.distance >= nearest) continue;
+            if (hit.collider.transform.IsChildOf(transform)) continue;
+            if (IsSmallObstacle(hit.collider)) continue;
+
+            nearest = hit.distance;
+        }
+
+        if (nearest == float.MaxValue) return false;
+
+        safeDistance = Mathf.Max(0.1f, nearest - cameraCollisionBuffer);
+        return true;
+    }
+
+    /// <summary>
+    /// Compares the middle of the three bounds dimensions, so a tall post or a long railing
+    /// counts as small and a thin wall does not.
+    /// </summary>
+    bool IsSmallObstacle(Collider obstacle)
+    {
+        Vector3 size = obstacle.bounds.size;
+        float largest = Mathf.Max(size.x, Mathf.Max(size.y, size.z));
+        float smallest = Mathf.Min(size.x, Mathf.Min(size.y, size.z));
+        float middle = size.x + size.y + size.z - largest - smallest;
+        return middle < ignoreObstaclesBelow;
+    }
+
+    /// <summary>
+    /// Moves the camera in quickly when an obstacle is in the way and eases it back out
+    /// afterwards. With nothing in the way it adds no delay, so zooming is unaffected.
+    /// </summary>
+    float SmoothObstructedDistance(bool blocked, float obstacleDistance, float fullDistance)
+    {
+        float target = blocked ? Mathf.Min(obstacleDistance, fullDistance) : fullDistance;
+
+        if (_snapObstructedDistance || (!blocked && !_cameraObstructed))
+        {
+            _snapObstructedDistance = false;
+            _cameraObstructed = blocked;
+            _obstructedDistance = target;
+            _obstructedDistanceVelocity = 0f;
+            return target;
+        }
+
+        _obstructedDistance = Mathf.Min(_obstructedDistance, fullDistance);
+
+        bool movingIn = target < _obstructedDistance;
+        float smoothTime = movingIn ? OBSTACLE_APPROACH_TIME : obstacleReturnTime;
+
+        if (smoothTime <= 0f)
+        {
+            _obstructedDistance = target;
+            _obstructedDistanceVelocity = 0f;
+        }
+        else
+        {
+            // Speed built up in one direction would carry the camera past a target in the other.
+            if (movingIn != (_obstructedDistanceVelocity < 0f))
+                _obstructedDistanceVelocity = 0f;
+
+            _obstructedDistance = Mathf.SmoothDamp(_obstructedDistance, target, ref _obstructedDistanceVelocity,
+                smoothTime, Mathf.Infinity, Mathf.Max(Time.deltaTime, 0.0001f));
+        }
+
+        _cameraObstructed = blocked || fullDistance - _obstructedDistance > OBSTACLE_SETTLE_DISTANCE;
+        return _obstructedDistance;
+    }
+
+    void ResetCameraObstruction()
+    {
+        _snapObstructedDistance = true;
+        _cameraObstructed = false;
+        _obstructedDistanceVelocity = 0f;
     }
 
     float GetCurrentSpeed()
@@ -1559,6 +1678,7 @@ public class U3DPlayerController : MonoBehaviour
         _cameraDistanceVelocity = 0f;
         isTransitioning = false;
         isFirstPerson = distance < FIRST_PERSON_CUTOFF;
+        ResetCameraObstruction();
         UpdateCameraTransitionPosition();
     }
 
