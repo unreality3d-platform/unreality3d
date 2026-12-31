@@ -71,6 +71,7 @@ public class U3DAvatarManager : MonoBehaviour
     private readonly Dictionary<GameObject, int> _originalLayers = new Dictionary<GameObject, int>();
     private int _ownViewHiddenLayer = -1;
     private bool _ownViewHiddenLayerResolved;
+    private Camera _ownCamera;
 
     private U3DNetworkedAnimator networkedAnimator;
     private bool isInitialized = false;
@@ -702,7 +703,10 @@ public class U3DAvatarManager : MonoBehaviour
         bool hideHeadPieces = firstPerson && inVR;
 
         if (hideBody || hideHeadPieces)
+        {
             ResolveOwnViewHiddenLayer();
+            MaskHiddenLayerFromOwnCamera();
+        }
 
         foreach (var r in avatarRenderers)
             ApplyVisibility(r, shouldShow, hideBody);
@@ -751,7 +755,7 @@ public class U3DAvatarManager : MonoBehaviour
     }
 
     /// <summary>
-    /// Picks the lowest unnamed layer the player camera draws and stops that camera drawing it.
+    /// Picks the lowest unnamed layer the player camera draws, to hold what that camera must not.
     /// U3DWristMount picks from the highest down, so the two don't share one. Found at run time
     /// because layer names are saved in ProjectSettings, which template updates don't include.
     /// </summary>
@@ -760,17 +764,30 @@ public class U3DAvatarManager : MonoBehaviour
         if (_ownViewHiddenLayerResolved) return;
 
         Transform cameraTransform = playerController.CameraTransform;
-        if (cameraTransform == null || !cameraTransform.TryGetComponent(out Camera playerCamera)) return;
+        if (cameraTransform == null || !cameraTransform.TryGetComponent(out _ownCamera)) return;
 
         _ownViewHiddenLayerResolved = true;
 
         for (int i = FirstUserLayer; i <= LastLayer; i++)
         {
-            if (!string.IsNullOrEmpty(LayerMask.LayerToName(i)) || (playerCamera.cullingMask & (1 << i)) == 0) continue;
+            if (!string.IsNullOrEmpty(LayerMask.LayerToName(i)) || (_ownCamera.cullingMask & (1 << i)) == 0) continue;
             _ownViewHiddenLayer = i;
-            playerCamera.cullingMask &= ~(1 << i);
             return;
         }
+    }
+
+    /// <summary>
+    /// Stops the player camera drawing the hidden layer. Checked every frame because
+    /// WebXRCameraSettings writes its own saved culling mask to the camera each time VR starts
+    /// or ends, which turns the layer back on.
+    /// </summary>
+    private void MaskHiddenLayerFromOwnCamera()
+    {
+        if (_ownViewHiddenLayer < 0 || _ownCamera == null) return;
+
+        int bit = 1 << _ownViewHiddenLayer;
+        if ((_ownCamera.cullingMask & bit) != 0)
+            _ownCamera.cullingMask &= ~bit;
     }
 
     /// <summary>
