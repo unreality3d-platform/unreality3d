@@ -312,7 +312,7 @@ namespace U3D.Editor
         {
             EditorGUILayout.Space(10);
             EditorGUILayout.LabelField("Publish Your Content", EditorStyles.boldLabel);
-            EditorGUILayout.HelpBox("Publishing puts your content live at its own URL that you can share. Listing it on Unreality3D is a separate choice you make afterward.", MessageType.Info);
+            EditorGUILayout.HelpBox("Publishing puts your content live at its own URL that you can share. Listing it on Unreality3D is a separate choice you make afterward, from your online Creator Dashboard.", MessageType.Info);
             EditorGUILayout.Space(15);
 
             scrollPosition = EditorGUILayout.BeginScrollView(scrollPosition);
