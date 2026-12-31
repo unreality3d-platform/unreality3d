@@ -84,6 +84,8 @@ namespace U3D
 
         private void Start()
         {
+            UpdateVisualIndicators();
+
             // Find player for location objectives
             if (objectiveType == ObjectiveType.Location)
             {

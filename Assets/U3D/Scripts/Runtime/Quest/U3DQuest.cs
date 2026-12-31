@@ -78,6 +78,8 @@ namespace U3D
 
         private void Start()
         {
+            UpdateVisualIndicators();
+
             // Prevent double auto-start and ensure proper manager connection
             if (startAutomatically && !hasAttemptedAutoStart && !isActive)
             {
