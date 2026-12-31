@@ -136,8 +136,6 @@ namespace U3D
             CursorLockMode actual = Cursor.lockState;
             if (actual == _lastObservedLockState) return;
 
-            _lastObservedLockState = actual;
-
             if (actual != CursorLockMode.Locked && _isCursorLocked)
             {
                 // A request we made moments ago may not be granted yet. Don't mistake
@@ -151,8 +149,12 @@ namespace U3D
                 _lastObservedLockState = CursorLockMode.None;
 
                 OnCursorLockStateChanged?.Invoke(false);
+                return;
             }
-            else if (actual == CursorLockMode.Locked && !_isCursorLocked)
+
+            _lastObservedLockState = actual;
+
+            if (actual == CursorLockMode.Locked && !_isCursorLocked)
             {
                 Cursor.visible = false;
                 _isCursorLocked = true;
