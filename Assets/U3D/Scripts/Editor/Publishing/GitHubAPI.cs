@@ -508,10 +508,9 @@ namespace U3D.Editor
         }
 
         /// <summary>
-        /// Checks if a repository was created with the Unreality3D platform.
-        /// Uses multiple detection methods for reliability:
-        /// 1. Unreality3D-specific workflow file
-        /// 2. README content containing "Unreality3D"
+        /// Checks if a repository is a published Unreality3D experience, or one waiting for its first publish.
+        /// Looks for the Unreality3D workflow file, then for "Unreality3D" in the README.
+        /// Repositories that hold a Unity project return false, because publishing would delete the project.
         /// </summary>
         public static async Task<bool> WasCreatedWithUnreality3D(string repositoryName)
         {
@@ -524,40 +523,36 @@ namespace U3D.Editor
             {
                 using (var client = CreateAuthenticatedClient())
                 {
-                    // METHOD 1: Check for Unreality3D workflow file (definitive marker)
                     var workflowUrl = $"{GITHUB_API_BASE}/repos/{GitHubTokenManager.GitHubUsername}/{repositoryName}/contents/.github/workflows/reassemble-chunks.yml";
                     var workflowResponse = await client.GetAsync(workflowUrl);
+                    var isMatch = workflowResponse.IsSuccessStatusCode;
 
-                    if (workflowResponse.IsSuccessStatusCode)
+                    if (!isMatch)
                     {
-                        Debug.Log($"✅ '{repositoryName}' detected via Unreality3D workflow");
-                        return true;
-                    }
+                        var readmeUrl = $"{GITHUB_API_BASE}/repos/{GitHubTokenManager.GitHubUsername}/{repositoryName}/contents/README.md";
+                        var readmeResponse = await client.GetAsync(readmeUrl);
 
-                    // METHOD 2: Check README for "Unreality3D" (simple and reliable)
-                    var readmeUrl = $"{GITHUB_API_BASE}/repos/{GitHubTokenManager.GitHubUsername}/{repositoryName}/contents/README.md";
-                    var readmeResponse = await client.GetAsync(readmeUrl);
-
-                    if (readmeResponse.IsSuccessStatusCode)
-                    {
-                        var content = await readmeResponse.Content.ReadAsStringAsync();
-                        var data = JsonConvert.DeserializeObject<Dictionary<string, object>>(content);
-
-                        if (data.ContainsKey("content"))
+                        if (readmeResponse.IsSuccessStatusCode)
                         {
-                            var encodedContent = data["content"].ToString();
-                            var decodedBytes = Convert.FromBase64String(encodedContent.Replace("\n", ""));
-                            var fileContent = System.Text.Encoding.UTF8.GetString(decodedBytes);
+                            var content = await readmeResponse.Content.ReadAsStringAsync();
+                            var data = JsonConvert.DeserializeObject<Dictionary<string, object>>(content);
 
-                            if (fileContent.Contains("Unreality3D"))
+                            if (data.ContainsKey("content"))
                             {
-                                Debug.Log($"✅ '{repositoryName}' detected via README content");
-                                return true;
+                                var encodedContent = data["content"].ToString();
+                                var decodedBytes = Convert.FromBase64String(encodedContent.Replace("\n", ""));
+                                var fileContent = Encoding.UTF8.GetString(decodedBytes);
+                                isMatch = fileContent.Contains("Unreality3D");
                             }
                         }
                     }
 
-                    return false;
+                    if (!isMatch)
+                    {
+                        return false;
+                    }
+
+                    return !await MayContainUnityProject(client, repositoryName);
                 }
             }
             catch (Exception ex)
@@ -565,6 +560,14 @@ namespace U3D.Editor
                 Debug.LogError($"Repository detection failed for {repositoryName}: {ex.Message}");
                 return false;
             }
+        }
+
+        // Only a 404 proves the file is absent, so any other response counts as a Unity project
+        private static async Task<bool> MayContainUnityProject(HttpClient client, string repositoryName)
+        {
+            var url = $"{GITHUB_API_BASE}/repos/{GitHubTokenManager.GitHubUsername}/{repositoryName}/contents/ProjectSettings/ProjectVersion.txt";
+            var response = await client.GetAsync(url);
+            return response.StatusCode != System.Net.HttpStatusCode.NotFound;
         }
 
         /// <summary>

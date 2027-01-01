@@ -35,6 +35,7 @@ namespace U3D.Editor
         private MarketPackagerView marketView = new MarketPackagerView();
 
         private List<ProjectOption> availableOptions = new List<ProjectOption>();
+        private readonly HashSet<string> unavailableRepositoryNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private bool optionsLoaded = false;
         private bool loadingOptions = false;
         private int selectedOptionIndex = -1;
@@ -174,6 +175,16 @@ namespace U3D.Editor
             if (productName.Any(c => c > 127)) // Non-ASCII characters
             {
                 error = "Product Name should use only standard English characters for best compatibility";
+                return false;
+            }
+
+            // Handle names held by repositories that are not publishing targets
+            var repositoryName = GitHubAPI.SanitizeRepositoryName(productName);
+            if (unavailableRepositoryNames.Contains(repositoryName))
+            {
+                error = $"Your GitHub account already has a repository named '{repositoryName}' that can't be published to, " +
+                    "because it is private or is not a published experience. " +
+                    "Change the Product Name, or rename that repository on GitHub and click Refresh Repos.";
                 return false;
             }
 
@@ -437,6 +448,7 @@ namespace U3D.Editor
             try
             {
                 availableOptions.Clear();
+                unavailableRepositoryNames.Clear();
 
                 var repoResult = await GitHubAPI.GetUserRepositories("", 100);
 
@@ -448,30 +460,39 @@ namespace U3D.Editor
                     return;
                 }
 
-                // Clean processing without spam
+                var ownerPrefix = GitHubTokenManager.GitHubUsername + "/";
+
                 foreach (var repo in repoResult.Repositories)
                 {
-                    repo.IsUnreality3DProject = await GitHubAPI.WasCreatedWithUnreality3D(repo.Name);
+                    repo.IsUnreality3DProject = !repo.IsPrivate && await GitHubAPI.WasCreatedWithUnreality3D(repo.Name);
 
-                    if (repo.IsUnreality3DProject)
+                    if (!repo.IsUnreality3DProject)
                     {
-                        if (repo.HasPages)
+                        // The list can include repositories owned by other accounts, which don't hold a name on this one
+                        if (repo.FullName.StartsWith(ownerPrefix, StringComparison.OrdinalIgnoreCase))
                         {
-                            repo.GitHubPagesUrl = await GitHubAPI.GetGitHubPagesUrl(repo.Name);
+                            unavailableRepositoryNames.Add(repo.Name);
                         }
 
-                        availableOptions.Add(new ProjectOption
-                        {
-                            Type = ProjectOption.OptionType.UpdateExisting,
-                            RepositoryName = repo.Name,
-                            DisplayName = $"Update \"{repo.Name}\"",
-                            Description = "Unreality3D project",
-                            ProfessionalUrl = U3DUrlUtility.ProfessionalUrl(U3DAuthenticator.CreatorUsername, repo.Name),
-                            GitHubPagesUrl = repo.GitHubPagesUrl,
-                            LastUpdated = repo.UpdatedAt,
-                            IsUnreality3DProject = repo.IsUnreality3DProject
-                        });
+                        continue;
                     }
+
+                    if (repo.HasPages)
+                    {
+                        repo.GitHubPagesUrl = await GitHubAPI.GetGitHubPagesUrl(repo.Name);
+                    }
+
+                    availableOptions.Add(new ProjectOption
+                    {
+                        Type = ProjectOption.OptionType.UpdateExisting,
+                        RepositoryName = repo.Name,
+                        DisplayName = $"Update \"{repo.Name}\"",
+                        Description = "Unreality3D project",
+                        ProfessionalUrl = U3DUrlUtility.ProfessionalUrl(U3DAuthenticator.CreatorUsername, repo.Name),
+                        GitHubPagesUrl = repo.GitHubPagesUrl,
+                        LastUpdated = repo.UpdatedAt,
+                        IsUnreality3DProject = repo.IsUnreality3DProject
+                    });
                 }
 
                 // Always add "Create New Repository" option
