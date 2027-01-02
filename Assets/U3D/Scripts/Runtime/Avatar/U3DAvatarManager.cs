@@ -76,6 +76,12 @@ public class U3DAvatarManager : MonoBehaviour
     private U3DNetworkedAnimator networkedAnimator;
     private bool isInitialized = false;
 
+    // The body in use: the project's default avatar when one is set, otherwise Avatar FBX with
+    // this component's own scale and offset.
+    private GameObject _avatarSource;
+    private float _avatarSourceScale;
+    private Vector3 _avatarSourceOffset;
+
     // ==================== Remote steerable costume ====================
     // A remote driver's costume, rebuilt here from the steerable ID their packet carries.
     // Nothing about the costume travels: the ID names a steerable in this machine's own
@@ -120,10 +126,28 @@ public class U3DAvatarManager : MonoBehaviour
             return;
         }
 
-        if (avatarFBX != null)
+        ResolveAvatarSource();
+
+        if (_avatarSource != null)
             InitializeAvatar();
         else
             Debug.LogWarning("U3DAvatarManager: No avatar FBX assigned. This player will have no visible body.");
+    }
+
+    private void ResolveAvatarSource()
+    {
+        _avatarSource = avatarFBX;
+        _avatarSourceScale = avatarScaleMultiplier;
+        _avatarSourceOffset = avatarOffset;
+
+        U3DProjectAvatar project = U3DProjectAvatar.Load();
+        if (project == null || project.AvatarPrefab == null) return;
+
+        _avatarSource = project.AvatarPrefab;
+
+        bool hasSettings = _avatarSource.TryGetComponent(out U3DAvatar settings);
+        _avatarSourceScale = hasSettings ? settings.ScaleMultiplier : 1f;
+        _avatarSourceOffset = hasSettings ? settings.Offset : Vector3.zero;
     }
 
     void OnDestroy()
@@ -138,10 +162,10 @@ public class U3DAvatarManager : MonoBehaviour
     {
         try
         {
-            avatarInstance = Instantiate(avatarFBX, transform);
-            avatarInstance.transform.localPosition = avatarOffset;
+            avatarInstance = Instantiate(_avatarSource, transform);
+            avatarInstance.transform.localPosition = _avatarSourceOffset;
             avatarInstance.transform.localRotation = Quaternion.identity;
-            avatarInstance.transform.localScale = Vector3.one * avatarScaleMultiplier;
+            avatarInstance.transform.localScale = Vector3.one * _avatarSourceScale;
 
             ResolveHumanoidAvatarAsset();
 
@@ -185,23 +209,23 @@ public class U3DAvatarManager : MonoBehaviour
     }
 
     /// <summary>
-    /// Reads the humanoid Avatar asset off the source FBX so it can be handed to the
-    /// instance's Animator if that Animator has none. Warns when the FBX carries no
+    /// Reads the humanoid Avatar asset off the avatar in use so it can be handed to the
+    /// instance's Animator if that Animator has none. Warns when it carries no
     /// humanoid Avatar, which is the single most common cause of an avatar that spawns
     /// looking correct but has no usable bones.
     /// </summary>
     void ResolveHumanoidAvatarAsset()
     {
         avatarAsset = null;
-        if (avatarFBX == null) return;
+        if (_avatarSource == null) return;
 
-        Animator sourceAnimator = avatarFBX.GetComponent<Animator>();
+        Animator sourceAnimator = _avatarSource.GetComponent<Animator>();
         Avatar sourceAvatar = sourceAnimator != null ? sourceAnimator.avatar : null;
 
         if (sourceAvatar != null && sourceAvatar.isHuman)
             avatarAsset = sourceAvatar;
         else
-            Debug.LogWarning($"U3DAvatarManager: '{avatarFBX.name}' has no Humanoid Avatar. Set Animation Type to Humanoid in the model's Import Settings, or VR hands, held objects and attachments will not find bones.");
+            Debug.LogWarning($"U3DAvatarManager: '{_avatarSource.name}' has no Humanoid Avatar. Set Animation Type to Humanoid in the model's Import Settings, or VR hands, held objects and attachments will not find bones.");
     }
 
     /// <summary>

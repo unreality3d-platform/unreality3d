@@ -620,9 +620,10 @@ namespace U3D.Editor
         /// <summary>
         /// Every object and component the prefab asset carries must still be in the
         /// instance, switched on wherever the asset has it on, and every object keeps its
-        /// tag. The session's settings and the two player prefabs must match the asset.
-        /// Anything else the creator changes is theirs: transforms, spawn behaviour, the
-        /// loading camera, and the cursor manager, which the docs call optional.
+        /// tag. The session's settings must match the asset, and each player prefab must
+        /// be the asset's own or an intact variant of it. Anything else the creator changes
+        /// is theirs: transforms, spawn behaviour, the loading camera, and the cursor
+        /// manager, which the docs call optional.
         /// </summary>
         private static void CheckCoreInstance(GameObject instanceRoot, GameObject assetRoot, string path, List<string> problems)
         {
@@ -677,11 +678,11 @@ namespace U3D.Editor
 
                     if (component is RosterSession)
                     {
-                        CompareLocked(component, sourceComponent, null, t.gameObject.name, issues);
+                        CompareLocked(component, sourceComponent, t.gameObject.name, issues);
                     }
                     else if (component is U3DNetworkBootstrap)
                     {
-                        CompareLocked(component, sourceComponent, LockedBootstrapFields, t.gameObject.name, issues);
+                        CheckPlayerPrefabs(component, sourceComponent, issues);
                     }
                 }
             }
@@ -739,43 +740,153 @@ namespace U3D.Editor
         private static void CompareLocked(
             Component instance,
             Component source,
-            string[] only,
             string objectName,
             List<string> issues)
         {
             var sourceSerialized = new SerializedObject(source);
             var instanceSerialized = new SerializedObject(instance);
             var changed = new List<string>();
+            var iterator = sourceSerialized.GetIterator();
+            bool enterChildren = true;
 
-            if (only != null)
+            while (iterator.NextVisible(enterChildren))
             {
-                foreach (var field in only)
-                {
-                    var a = sourceSerialized.FindProperty(field);
-                    var b = instanceSerialized.FindProperty(field);
-                    if (a == null || b == null) continue;
-                    if (!SerializedProperty.DataEquals(a, b)) changed.Add(a.displayName);
-                }
-            }
-            else
-            {
-                var iterator = sourceSerialized.GetIterator();
-                bool enterChildren = true;
+                enterChildren = false;
+                if (iterator.propertyPath == "m_Script") continue;
 
-                while (iterator.NextVisible(enterChildren))
-                {
-                    enterChildren = false;
-                    if (iterator.propertyPath == "m_Script") continue;
-
-                    var b = instanceSerialized.FindProperty(iterator.propertyPath);
-                    if (b == null || !SerializedProperty.DataEquals(iterator, b)) changed.Add(iterator.displayName);
-                }
+                var b = instanceSerialized.FindProperty(iterator.propertyPath);
+                if (b == null || !SerializedProperty.DataEquals(iterator, b)) changed.Add(iterator.displayName);
             }
 
             if (changed.Count == 0) return;
 
             issues.Add("the " + ComponentName(instance) + " on \"" + objectName + "\" has settings changed that " +
                        "must stay as shipped: " + string.Join(", ", changed));
+        }
+
+        /// <summary>
+        /// A player prefab other than the one on the CORE asset is accepted when it is a
+        /// variant of that same prefab, kept outside Assets/U3D, with nothing removed or
+        /// switched off. Its settings are the creator's, and a template update leaves the
+        /// variant in place while still reaching it through the prefab it is built on.
+        /// </summary>
+        private static void CheckPlayerPrefabs(Component instance, Component source, List<string> issues)
+        {
+            var sourceSerialized = new SerializedObject(source);
+            var instanceSerialized = new SerializedObject(instance);
+
+            foreach (var field in LockedBootstrapFields)
+            {
+                var expected = sourceSerialized.FindProperty(field + ".prefab");
+                var actual = instanceSerialized.FindProperty(field + ".prefab");
+                if (expected == null || actual == null) continue;
+
+                var shipped = expected.objectReferenceValue as GameObject;
+                var assigned = actual.objectReferenceValue as GameObject;
+                if (shipped == null || assigned == shipped) continue;
+
+                string label = ObjectNames.NicifyVariableName(field);
+                string fault = FindVariantFault(assigned, shipped);
+                if (fault == null) continue;
+
+                issues.Add(label + " " + fault + ". It must be " + shipped.name + ", or a prefab variant of it: " +
+                           "right-click " + shipped.name + " in the Project window, choose Create, Prefab Variant, " +
+                           "move the variant outside Assets/U3D, change settings on the variant, and assign it to " +
+                           label + " on U3D CORE without applying the override");
+            }
+        }
+
+        /// <summary>Why the assigned prefab cannot stand in for the shipped one, or null if it can.</summary>
+        private static string FindVariantFault(GameObject assigned, GameObject shipped)
+        {
+            if (assigned == null) return "is empty";
+
+            string path = AssetDatabase.GetAssetPath(assigned);
+            string shippedPath = AssetDatabase.GetAssetPath(shipped);
+
+            if (PrefabUtility.GetPrefabAssetType(assigned) != PrefabAssetType.Variant ||
+                CounterpartIn(assigned, shippedPath) != shipped)
+            {
+                return "is " + path + ", which is not a prefab variant of " + shipped.name;
+            }
+
+            if (path.StartsWith("Assets/U3D/", System.StringComparison.Ordinal))
+            {
+                return "is " + path + ", a variant inside Assets/U3D, which belongs to the template";
+            }
+
+            var presentObjects = new Dictionary<GameObject, GameObject>();
+            var presentComponents = new Dictionary<Component, Component>();
+
+            foreach (var t in assigned.GetComponentsInChildren<Transform>(true))
+            {
+                var original = CounterpartIn(t.gameObject, shippedPath);
+                if (original != null) presentObjects[original] = t.gameObject;
+
+                foreach (var component in t.GetComponents<Component>())
+                {
+                    if (component == null) continue;
+
+                    var originalComponent = CounterpartIn(component, shippedPath);
+                    if (originalComponent != null) presentComponents[originalComponent] = component;
+                }
+            }
+
+            var faults = new List<string>();
+
+            foreach (var t in shipped.GetComponentsInChildren<Transform>(true))
+            {
+                if (!presentObjects.TryGetValue(t.gameObject, out GameObject present))
+                {
+                    if (t.parent == null || presentObjects.ContainsKey(t.parent.gameObject))
+                    {
+                        faults.Add("\"" + t.gameObject.name + "\" removed");
+                    }
+                    continue;
+                }
+
+                if (t.gameObject.activeSelf && !present.activeSelf)
+                {
+                    faults.Add("\"" + t.gameObject.name + "\" switched off");
+                }
+
+                foreach (var component in t.GetComponents<Component>())
+                {
+                    if (component == null || component is Transform) continue;
+
+                    if (!presentComponents.TryGetValue(component, out Component kept))
+                    {
+                        faults.Add("the " + ComponentName(component) + " on \"" + t.gameObject.name + "\" removed");
+                    }
+                    else if (IsSwitchedOn(component) && !IsSwitchedOn(kept))
+                    {
+                        faults.Add("the " + ComponentName(component) + " on \"" + t.gameObject.name + "\" switched off");
+                    }
+                }
+            }
+
+            if (faults.Count == 0) return null;
+
+            return "is " + path + ", which has " + string.Join(", ", faults);
+        }
+
+        /// <summary>The object in the prefab at assetPath that this one is built from, or null.</summary>
+        private static T CounterpartIn<T>(T target, string assetPath) where T : Object
+        {
+            for (T current = target; current != null; current = PrefabUtility.GetCorrespondingObjectFromSource(current))
+            {
+                if (AssetDatabase.GetAssetPath(current) == assetPath) return current;
+            }
+
+            return null;
+        }
+
+        private static bool IsSwitchedOn(Component component)
+        {
+            if (component is Behaviour behaviour) return behaviour.enabled;
+            if (component is Collider collider) return collider.enabled;
+            if (component is Renderer renderer) return renderer.enabled;
+            return true;
         }
 
         private static bool HasRunning<T>(GameObject assetRoot) where T : Behaviour
